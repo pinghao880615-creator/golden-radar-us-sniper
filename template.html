@@ -6,6 +6,33 @@
   <title>黄金雷达 · TD九转 × 口径C+ 美股狙击小程序</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
+    :root {
+      --background: #0b0f17;
+      --card: #131a26;
+      --border: #253045;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #06b6d4;
+      --primary-foreground: #04131a;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --error: #ef4444;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --background: #f8fafc;
+        --card: #ffffff;
+        --border: #e2e8f0;
+        --foreground: #0f172a;
+        --muted-foreground: #64748b;
+        --primary: #0284c7;
+        --primary-foreground: #ffffff;
+        --success: #059669;
+        --warning: #d97706;
+        --error: #dc2626;
+      }
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Inter', sans-serif; }
     .tab-btn { transition: all 0.15s ease; }
     .tab-btn.active {
       background: var(--primary);
