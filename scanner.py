@@ -14,22 +14,70 @@ import time
 import urllib.parse
 import urllib.request
 
-# 严格覆盖用户指定的 10 大美股主题板块
+# 严格覆盖用户指定的 10 大美股主题板块（240+ 只核心标的 + 新上市热门 IPO）
 SECTOR_UNIVERSE = {
-    "Nasdaq 100": ["AMZN", "TSLA", "COST", "PEP", "AMGN", "GILD", "LIN", "BKNG", "ISRG"],
-    "AI / 算力": ["NVDA", "AVGO", "AMD", "PLTR", "SMCI", "ARM", "MRVL", "APP", "NBIS"],
-    "科技综合": ["IBM", "ACN", "UBER", "SHOP", "QCOM", "SNPS", "CDNS", "TXN"],
-    "半导体": ["MU", "TSM", "ASML", "KLAC", "LRCX", "AMAT", "INTC", "ON", "ADI", "NXPI", "MPWR"],
-    "硬体 / 光模块": ["AAPL", "DELL", "HPE", "ANET", "CSCO", "GLW", "COHR", "LITE", "CIEN", "VRT"],
-    "软体 / 云": ["MSFT", "ORCL", "CRM", "NOW", "ADBE", "INTU", "SNOW", "DDOG", "MDB", "WDAY"],
-    "通信 / 传媒": ["META", "GOOGL", "NFLX", "TMUS", "VZ", "T", "CMCSA"],
-    "核电 / 电力": ["CEG", "VST", "GEV", "NRG", "OKLO", "SMR", "CCJ", "UEC", "ETN", "PWR"],
-    "虚拟货币相关": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IREN", "WULF", "HOOD", "PYPL"],
-    "网络安全": ["CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "S", "CHKP", "TENB"],
+    "Nasdaq 100": [
+        "AMZN", "TSLA", "COST", "PEP", "AMGN", "GILD", "LIN", "BKNG", "ISRG",
+        "REGN", "VRTX", "ABNB", "MELI", "SBUX", "MDLZ", "ADP", "CTAS", "MAR",
+        "ORLY", "MNST", "CSX", "PCAR", "CPRT", "PAYX", "ROST", "ODFL", "FAST",
+        "KDP", "AEP", "EXC", "XEL", "EA", "TTWO", "LULU", "IDXX", "DXCM",
+        "BIIB", "BKR", "FANG", "CCEP", "KHC", "DLTR", "WBD", "CTSH", "VRSK",
+        "AZN", "PDD", "JD", "BIDU", "NTES", "GEHC", "CDW", "AXON", "DASH", "TTD",
+    ],
+    "AI / 算力": [
+        "NVDA", "PLTR", "SMCI", "APP", "NBIS", "ALAB", "ANT", "CBRS", "CRWV",
+        "APLD", "TEM", "AI", "SOUN", "BBAI", "PATH", "UPST", "SYM", "INOD",
+        "RXRX", "SERV", "IONQ", "RGTI", "QBTS", "QUBT", "ARM",
+    ],
+    "科技综合": [
+        "IBM", "ACN", "UBER", "SHOP", "FI", "FIS", "APH", "TEL", "KEYS",
+        "TRMB", "ZBRA", "EPAM", "IT", "GDDY", "GEN", "AKAM", "FFIV", "TYL",
+        "FICO", "TOST", "ADSK", "PTC",
+    ],
+    "半导体": [
+        "AVGO", "AMD", "MU", "TSM", "ASML", "KLAC", "LRCX", "AMAT", "QCOM",
+        "TXN", "ADI", "NXPI", "MCHP", "ON", "INTC", "MPWR", "MRVL", "TER",
+        "SWKS", "CRDO", "RMBS", "SKHY", "SNPS", "CDNS", "GFS", "ENTG", "LSCC",
+        "SLAB", "MTSI", "QRVO", "WOLF", "ACLS", "AMKR", "ONTO", "CAMT", "SITM",
+    ],
+    "硬体 / 光模块": [
+        "AAPL", "DELL", "HPE", "HPQ", "ANET", "CSCO", "GLW", "COHR", "LITE",
+        "CIEN", "AAOI", "VRT", "CLS", "FLEX", "JBL", "NTAP", "WDC", "STX",
+        "PSTG", "SMTC", "FN", "LOGI", "GRMN", "SANM",
+    ],
+    "软体 / 云": [
+        "MSFT", "ORCL", "CRM", "NOW", "ADBE", "INTU", "SNOW", "DDOG", "MDB",
+        "WDAY", "TEAM", "FIG", "HUBS", "VEEV", "DT", "GTLB", "CFLT", "ESTC",
+        "IOT", "MNDY", "DOCU", "TWLO", "U", "RBLX", "DUOL", "BILL", "PCOR",
+        "BSY", "SAP", "ZM", "BOX", "ASAN",
+    ],
+    "通信 / 传媒": [
+        "META", "GOOGL", "GOOG", "NFLX", "TMUS", "VZ", "T", "CMCSA", "DIS",
+        "CHTR", "SPOT", "ROKU", "PINS", "SNAP", "RDDT", "FOXA", "LYV", "OMC",
+    ],
+    "核电 / 电力": [
+        "CEG", "VST", "GEV", "NRG", "OKLO", "SMR", "NNE", "CCJ", "UEC",
+        "UUUU", "NXE", "DNN", "LEU", "BWXT", "ETN", "PWR", "NEE", "SO",
+        "DUK", "TLN", "BE", "FLNC",
+    ],
+    "虚拟货币相关": [
+        "COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IREN", "CORZ", "CIFR",
+        "WULF", "HOOD", "XYZ", "PYPL", "FIGR", "BTBT", "BTDR", "BITF", "HIVE",
+        "BKKT", "CAN",
+    ],
+    "网络安全": [
+        "CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "S", "CHKP", "TENB",
+        "QLYS", "CYBR", "VRNS", "RPD", "RDWR", "SAIL", "FSLY", "BB", "OSPN",
+    ],
 }
 
 HIGH_VOL_SECTORS = {"AI / 算力", "半导体", "核电 / 电力", "虚拟货币相关"}
-HIGH_VOL_TICKERS = {"SMCI", "MSTR", "MARA", "RIOT", "CLSK", "WULF", "IREN", "COIN", "OKLO", "SMR", "PLTR", "APP", "TSLA", "NVDA", "MU", "AMD", "NBIS"}
+HIGH_VOL_TICKERS = {
+    "SMCI", "MSTR", "MARA", "RIOT", "CLSK", "WULF", "IREN", "COIN", "OKLO",
+    "SMR", "PLTR", "APP", "TSLA", "NVDA", "MU", "AMD", "NBIS", "ANT", "CBRS",
+    "CRWV", "APLD", "AAOI", "FIGR", "FIG", "SKHY", "TEM", "IONQ", "RGTI",
+    "QBTS", "SOUN", "NNE", "CORZ", "CIFR", "ALAB", "CRDO",
+}
 
 SYMBOL_TO_SECTOR = {}
 ALL_SYMBOLS = []
@@ -324,7 +372,7 @@ def atr_series(bars, n=14):
 def compute_golden_radar(bars):
     """Exact Pine Script Golden_Sniper_Pro implementation."""
     n = len(bars)
-    if n < 30:
+    if n < 12:
         return None
     highs = [b["h"] for b in bars]
     lows = [b["l"] for b in bars]
@@ -833,26 +881,27 @@ def main():
     all_fetch = benchmarks + ALL_SYMBOLS
 
     daily_raw = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         futs = {ex.submit(fetch_chart, sym, "1y", "1d"): sym for sym in all_fetch}
         for f in concurrent.futures.as_completed(futs):
             res = f.result()
             if res["bars"]:
                 daily_raw[res["symbol"]] = res
 
-    # Compute indicators on all daily series
+    # Compute indicators on all daily series (including newly listed IPOs >= 12 bars)
     daily_data = {}
     above_50_cnt = 0
     total_valid = 0
     for sym in ALL_SYMBOLS:
-        if sym not in daily_raw or len(daily_raw[sym]["bars"]) < 60:
+        if sym not in daily_raw or len(daily_raw[sym]["bars"]) < 12:
             continue
         bars = daily_raw[sym]["bars"]
         ind = compute_golden_radar(bars)
         daily_data[sym] = {"bars": bars, "ind": ind, "meta": daily_raw[sym]["meta"]}
-        if ind and ind["ma50"][-1] is not None:
+        ref_ma = ind["ma50"][-1] if (ind and ind["ma50"][-1] is not None) else (ind["ema20"][-1] if ind else None)
+        if ref_ma is not None:
             total_valid += 1
-            if bars[-1]["c"] > ind["ma50"][-1]:
+            if bars[-1]["c"] > ref_ma:
                 above_50_cnt += 1
 
     # Market Risk Gate
@@ -884,7 +933,7 @@ def main():
         gate_label = "绿色顺势多头 (标准仓位 / 积极狙击)"
         gate_zh = "大盘与市场宽度健康、波动率温和，允许按标准 1.0x 仓位顺势狙击主升浪回踩与放量突破标的。"
 
-    print(f"[2/4] Market Risk Gate: {risk_gate} | SPY={spy_px:.2f} ({spy_chg:+.2f}%) | VIX={vix_px:.2f} | Breadth={breadth_pct}%")
+    print(f"[2/4] Market Risk Gate: {risk_gate} | SPY={spy_px:.2f} ({spy_chg:+.2f}%) | VIX={vix_px:.2f} | Breadth={breadth_pct}% | Scanned={len(daily_data)}")
 
     # Score every stock for Long and Short candidates
     long_cands = []
@@ -899,20 +948,23 @@ def main():
         c = bars[i]["c"]
         prev_c = bars[i - 1]["c"]
         chg_pct = round((c / prev_c - 1) * 100, 2)
-        ma50 = ind["ma50"][i]
-        ma150 = ind["ma150"][i]
         ema20 = ind["ema20"][i]
+        ma50 = ind["ma50"][i] if ind["ma50"][i] is not None else ema20
+        ma150 = ind["ma150"][i] if ind["ma150"][i] is not None else ma50
         rsmacd = ind["rsmacd"][i] or 50.0
         atr14 = ind["atr14"][i] or (c * 0.025)
         rvol = ind["rvol"][i]
         if ma50 is None or ma150 is None or ema20 is None:
             continue
 
-        ma50_prev5 = ind["ma50"][i - 5] or ma50
+        ma50_prev5 = (ind["ma50"][i - 5] if i >= 5 else None) or (ind["ema20"][i - 5] if i >= 5 else None) or ma50
         ma50_slope = (ma50 - ma50_prev5) / ma50_prev5 * 100
 
-        # Weinstein Stage
-        if c > ma50 and ma50 > ma150 and ma50_slope >= -0.3:
+        # Weinstein Stage (with IPO graceful handling)
+        is_ipo = ind["ma150"][i] is None
+        if is_ipo:
+            stage = "IPO 强势多头" if (c > ema20 and ma50_slope >= 0) else "IPO 破位转弱"
+        elif c > ma50 and ma50 > ma150 and ma50_slope >= -0.3:
             stage = "Stage 2 主升"
         elif c < ma50 and ma50 < ma150 and ma50_slope <= 0.3:
             stage = "Stage 4 主跌"
@@ -933,7 +985,7 @@ def main():
         if not has_red_tri_3 and c > ma50 * 0.985 and ma50 > ma150 * 0.98:
             l_score = 0
             playbook = "1D L4 Stage2回踩"
-            if stage == "Stage 2 主升":
+            if stage in ("Stage 2 主升", "IPO 强势多头"):
                 l_score += 35
             if ind["buy_signals"][i] or ind["buy_signals"][i - 1]:
                 l_score += 25
@@ -954,15 +1006,15 @@ def main():
             if l_score >= 45:
                 long_cands.append((l_score, sym, playbook, stage))
 
-        # SHORT scoring (Strict: NEVER Stage 2! Must be Stage 4 or Stage 3 breakdown, no blue/gray triangle)
-        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱") and c < ma50 * 1.005:
+        # SHORT scoring (Strict: NEVER Stage 2! Must be Stage 4 / Stage 3 / IPO breakdown, no blue/gray triangle)
+        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱", "IPO 破位转弱") and c < ma50 * 1.005:
             s_score = 0
             playbook = "4H/1D S2 50MA压制转空"
             if stage == "Stage 4 主跌":
                 s_score += 32
                 playbook = "1D S5 Stage4主跌延续"
-            elif stage == "Stage 3 转弱":
-                s_score += 22
+            elif stage in ("Stage 3 转弱", "IPO 破位转弱"):
+                s_score += 24
             if ind["sell_signals"][i] or ind["sell_signals"][i - 1]:
                 s_score += 24
                 playbook = "黄金雷达 ★SELL 破位确认"
@@ -985,8 +1037,8 @@ def main():
     short_cands.sort(key=lambda x: x[0], reverse=True)
 
     # Fetch Fundamentals & 30m Intraday for top candidates
-    top_long_syms = [x[1] for x in long_cands[:12]]
-    top_short_syms = [x[1] for x in short_cands[:24]]
+    top_long_syms = [x[1] for x in long_cands[:16]]
+    top_short_syms = [x[1] for x in short_cands[:32]]
     inspect_syms = list(dict.fromkeys(top_long_syms + top_short_syms))
 
     print(f"[3/4] Fetching live fundamentals & 30m RTH bars for {len(inspect_syms)} top candidates...")
@@ -1129,8 +1181,8 @@ def main():
             "chg_pct": chg_pct,
             "rvol": ind["rvol"][i],
             "rsmacd": round(ind["rsmacd"][i] or 50.0, 1),
-            "ma50": round(ind["ma50"][i], 2),
-            "ma150": round(ind["ma150"][i], 2),
+            "ma50": round(ind["ma50"][i] or ind["ema20"][i] or c, 2),
+            "ma150": round(ind["ma150"][i] or ind["ma50"][i] or ind["ema20"][i] or c, 2),
             "td_buy": ind["buy_cnt"][i],
             "td_sell": ind["sell_cnt"][i],
             "gvr_ok": ind["gvr_ok"][i],
@@ -1144,19 +1196,19 @@ def main():
         }
 
     final_longs = []
-    for sc, sym, pb, st in long_cands[:12]:
+    for sc, sym, pb, st in long_cands[:16]:
         p = pack_pick("LONG", sc, sym, pb, st)
         if p:
             final_longs.append(p)
-        if len(final_longs) >= 6:
+        if len(final_longs) >= 8:
             break
 
     final_shorts = []
-    for sc, sym, pb, st in short_cands[:24]:
+    for sc, sym, pb, st in short_cands[:32]:
         p = pack_pick("SHORT", sc, sym, pb, st)
         if p:
             final_shorts.append(p)
-        if len(final_shorts) >= 8:
+        if len(final_shorts) >= 10:
             break
 
     print(f"[4/4] Running causal 90-day backtest (Caliber B vs C vs C+)...")
