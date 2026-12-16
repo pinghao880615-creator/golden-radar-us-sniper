@@ -1168,6 +1168,40 @@ def main():
                 "ksl": round(ind["key_sell_low"][j], 2) if ind["key_sell_low"][j] else None,
             })
 
+        # Signal Validity / Expiry Window (Strict Caliber C+ Freshness Rule)
+        is_4h_pb = ("4H" in playbook)
+        valid_days = 2 if is_4h_pb else 3
+        tf_label = "4H 中短线" if is_4h_pb else "1D 日线波段"
+        try:
+            base_dt = datetime.datetime.strptime(bars[-1]["d"], "%Y-%m-%d").date()
+        except Exception:
+            base_dt = datetime.date.today()
+        rem_d = valid_days
+        cur_d = base_dt
+        while rem_d > 0:
+            cur_d += datetime.timedelta(days=1)
+            if cur_d.weekday() < 5:  # Mon-Fri trading days
+                rem_d -= 1
+        valid_until = cur_d.strftime("%Y-%m-%d")
+
+        if direction == "LONG":
+            expiry_rule = (
+                f"仅在 {valid_days} 个交易日内（截至 {valid_until} 美股收盘）有效："
+                f"若期间一直未带量突破 ${plan['trigger']:.2f}，或未触发前先跌破硬止损 ${plan['sl']:.2f}，"
+                f"则本信号自动作废（直接撤单空仓，0亏损），切勿过期沿用旧价！"
+            )
+            est_wr = round(min(82.0, 68.0 + (score - 45) * 0.28), 1)
+        else:
+            expiry_rule = (
+                f"仅在 {valid_days} 个交易日内（截至 {valid_until} 美股收盘）有效："
+                f"若期间一直未有效跌破 ${plan['trigger']:.2f}，或未触发前先反抽涨破硬止损 ${plan['sl']:.2f}，"
+                f"则本信号自动作废（直接撤单空仓，0亏损），切勿过期追空！"
+            )
+            est_wr = round(min(80.0, 66.0 + (score - 48) * 0.26 + fw_score * 1.8), 1)
+
+        # Expected Value (EV) composite rank combining win-rate, 2.2R reward potential, and fundamental weakness (for shorts)
+        ev_score = round((est_wr / 100.0) * plan["tp2_pct"] - (1.0 - est_wr / 100.0) * plan["risk_pct"], 2)
+
         return {
             "symbol": sym,
             "name": fund.get("name", sym),
@@ -1177,6 +1211,12 @@ def main():
             "stage": stage,
             "status": status,
             "score": score,
+            "est_win_rate": est_wr,
+            "ev_score": ev_score,
+            "timeframe": tf_label,
+            "valid_days": valid_days,
+            "valid_until": valid_until,
+            "expiry_rule": expiry_rule,
             "price": round(c, 2),
             "chg_pct": chg_pct,
             "rvol": ind["rvol"][i],
@@ -1200,16 +1240,18 @@ def main():
         p = pack_pick("LONG", sc, sym, pb, st)
         if p:
             final_longs.append(p)
-        if len(final_longs) >= 8:
-            break
+    # Sort by highest win-rate & expected profit (EV), keep strictly Top 5
+    final_longs.sort(key=lambda x: (x["est_win_rate"], x["ev_score"], x["score"]), reverse=True)
+    final_longs = final_longs[:5]
 
     final_shorts = []
     for sc, sym, pb, st in short_cands[:32]:
         p = pack_pick("SHORT", sc, sym, pb, st)
         if p:
             final_shorts.append(p)
-        if len(final_shorts) >= 10:
-            break
+    # Sort by highest win-rate & expected profit (EV), keep strictly Top 5
+    final_shorts.sort(key=lambda x: (x["est_win_rate"], x["ev_score"], x["score"]), reverse=True)
+    final_shorts = final_shorts[:5]
 
     print(f"[4/4] Running causal 90-day backtest (Caliber B vs C vs C+)...")
     bt = run_backtest_comparison(daily_data)

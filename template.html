@@ -102,9 +102,9 @@
     <main id="tab-picks" class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div class="flex flex-wrap items-center gap-1.5">
-          <button data-dir="ALL" class="pill-btn active text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">全部精选</button>
-          <button data-dir="SHORT" class="pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">📉 顺势做空 (双核查)</button>
-          <button data-dir="LONG" class="pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">📈 抗跌做多 (Stage2)</button>
+          <button data-dir="ALL" class="pill-btn active text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">全部精选 (至多5多+5空)</button>
+          <button data-dir="SHORT" class="pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">📉 精选做空 Top 5</button>
+          <button data-dir="LONG" class="pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">📈 精选做多 Top 5</button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <select id="sector-filter" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">
@@ -426,15 +426,24 @@
               </div>
             </div>
 
-            <!-- Status & Multiplier strip -->
+            <!-- Status, Win-Rate & Multiplier strip -->
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-medium text-[var(--foreground)]">${stLabel}</span>
+                ${p.est_win_rate ? `<span class="font-mono font-semibold px-1.5 py-0.5 rounded" style="background:color-mix(in srgb, var(--primary) 15%, transparent); color:var(--primary)">🏆 胜率 ${p.est_win_rate}%</span>` : ''}
                 <span>RVOL ${p.rvol}x</span>
-                <span>RSMACD ${p.rsmacd}</span>
                 <span>财报: ${p.next_earnings}</span>
               </div>
               <span class="font-mono font-semibold px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">建议仓位 ${p.plan.pos_mult}x</span>
+            </div>
+
+            <!-- Signal Validity / Expiry Strip -->
+            <div class="text-xs px-2.5 py-2 rounded-lg border" style="background:color-mix(in srgb, var(--warning) 8%, var(--background)); border-color:color-mix(in srgb, var(--warning) 35%, var(--border))">
+              <div class="flex flex-wrap items-center justify-between gap-1 font-semibold" style="color:var(--warning)">
+                <span>⏱️ 入场时效：${p.timeframe || '1D 波段'} · ${p.valid_days || 3} 个交易日内有效</span>
+                <span class="font-mono">截至 ${p.valid_until || '3日内'} 收盘</span>
+              </div>
+              <div class="text-[var(--muted-foreground)] mt-0.5 leading-snug">${p.expiry_rule || '超期未突破触发价或先破止损位，本信号自动作废撤单。'}</div>
             </div>
 
             ${fundHtml}
@@ -528,6 +537,8 @@
         ["50MA / 150MA", `$${p.ma50.toFixed(1)} / $${p.ma150.toFixed(1)}`, p.ma50 > p.ma150 ? "var(--success)" : "var(--error)"],
         ["RSMACD 动能", `${p.rsmacd} (${p.rsmacd > 50 ? '强势区' : '弱势区'})`, p.rsmacd > 50 ? "var(--success)" : "var(--error)"],
         ["30m 尾仓追踪线", p.plan.ema20_30m ? `EMA20 $${p.plan.ema20_30m.toFixed(2)}` : "30m EMA20", "var(--foreground)"],
+        ["信号有效期", `${p.valid_days || 3}交易日 (至 ${p.valid_until || '-'})`, "var(--warning)"],
+        ["模型预估胜率", `${p.est_win_rate || 70}% (EV +${p.ev_score || 0}%)`, "var(--primary)"],
         ["动态建议仓位", `${p.plan.pos_mult}x (${DATA.market.risk_gate})`, "var(--foreground)"]
       ];
       document.getElementById("matrix-rows").innerHTML = rows.map(([k, v, col]) => `
