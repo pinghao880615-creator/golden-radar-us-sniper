@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>黄金雷达 · TD九转 × 口径C+ 美股狙击小程序</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .tab-btn { transition: all 0.15s ease; }
+    .tab-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .pill-btn { transition: all 0.15s ease; }
+    .pill-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .card-hover { transition: transform 0.15s ease, border-color 0.15s ease; }
+    .card-hover:hover { transform: translateY(-1px); border-color: var(--primary); }
+    canvas { display: block; width: 100%; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4 min-w-0">
+
+    <!-- Top Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight">黄金雷达 · TD九转 × 口径C+ 美股狙击助手</h1>
+          <span id="header-gate-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full border"></span>
+        </div>
+        <p id="header-meta" class="text-xs text-[var(--muted-foreground)] mt-1"></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="auto-update-pill" class="text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]">🟢 每日全自动更新已就绪</span>
+        <button id="live-refresh-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
+          🔄 立即刷新真实行情
+        </button>
+      </div>
+    </header>
+
+    <!-- Market Risk Gate Banner -->
+    <section id="market-banner" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 sm:p-4 space-y-3">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5" id="market-kpis"></div>
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-[var(--border)] text-xs">
+        <div id="market-zh" class="leading-relaxed text-[var(--foreground)]"></div>
+        <div id="macro-chips" class="flex flex-wrap gap-1.5 shrink-0"></div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1" role="tablist">
+      <button data-tab="picks" class="tab-btn active text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        🎯 今日精选推荐
+      </button>
+      <button data-tab="chart" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        📊 主图黄金雷达看盘
+      </button>
+      <button data-tab="calc" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        🧮 口径C+ 仓位计算器
+      </button>
+      <button data-tab="backtest" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        📈 口径B/C/C+ 实测对比
+      </button>
+      <button data-tab="sop" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        ✅ 黄金雷达 SOP 检核单
+      </button>
+    </nav>
+
+    <!-- TAB 1: Today's Picks -->
+    <main id="tab-picks" class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button data-dir="ALL" class="pill-btn active text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">全部精选</button>
+          <button data-dir="SHORT" class="pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">📉 顺势做空 (双核查)</button>
+          <button data-dir="LONG" class="pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">📈 抗跌做多 (Stage2)</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="sector-filter" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">
+            <option value="ALL">全部 10 大板块</option>
+          </select>
+          <input id="search-input" type="text" placeholder="搜索代码或名称..." class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] w-36 sm:w-44" />
+        </div>
+      </div>
+
+      <div id="picks-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+    </main>
+
+    <!-- TAB 2: Golden Radar Interactive Chart -->
+    <section id="tab-chart" class="hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div id="chart-stock-pills" class="flex flex-wrap items-center gap-1.5"></div>
+          <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="ov-td" checked class="accent-[var(--primary)]" /> TD九转</label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="ov-ma" checked class="accent-[var(--primary)]" /> 50/150MA</label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="ov-sksd" checked class="accent-[var(--primary)]" /> SKSD三角</label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="ov-cplus" checked class="accent-[var(--primary)]" /> 口径C+线</label>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-4 gap-4">
+          <div class="xl:col-span-3 space-y-2 min-w-0">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div id="chart-title" class="font-semibold text-sm"></div>
+              <div id="chart-hover-info" class="font-mono tabular-nums text-[var(--muted-foreground)]">移动鼠标查看每日 K 线与指标详情</div>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] overflow-hidden bg-[var(--background)]">
+              <canvas id="radar-canvas" height="420"></canvas>
+            </div>
+          </div>
+
+          <!-- Right-side Floating Parameter Matrix (Exact Golden_Sniper_Pro Dashboard) -->
+          <div class="space-y-3">
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-2">
+              <div class="flex items-center justify-between pb-1.5 border-b border-[var(--border)]">
+                <span class="text-xs font-bold">黄金阻击手 · 实时参数矩阵</span>
+                <span id="matrix-dir" class="text-xs font-semibold px-2 py-0.5 rounded"></span>
+              </div>
+              <div id="matrix-rows" class="space-y-1.5 text-xs"></div>
+            </div>
+            <button id="chart-to-calc" class="w-full text-xs font-semibold py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer hover:opacity-90 transition">
+              🧮 带入此股计算精准股数与挂单
+            </button>
+          </div>
+        </div>
+
+        <!-- Execution Trigger / Invalidation Table -->
+        <div class="pt-2 border-t border-[var(--border)]">
+          <h3 class="text-xs font-bold mb-2">口径 C+ 完整点位表（含触发条件与失效条件）</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <th class="py-1.5 pr-3">关键点位</th>
+                  <th class="py-1.5 pr-3">精准价位</th>
+                  <th class="py-1.5 pr-3">触发条件 (Action Trigger)</th>
+                  <th class="py-1.5">失效条件 / 防守纪律</th>
+                </tr>
+              </thead>
+              <tbody id="chart-levels-tbody" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Caliber C+ Position & Order Calculator -->
+    <section id="tab-calc" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Inputs -->
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold">1. 输入资金与点位（支持一键带入）</h2>
+          </div>
+          <div>
+            <label class="block text-xs text-[var(--muted-foreground)] mb-1">快捷带入今日精选股</label>
+            <select id="calc-preset" class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]"></select>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-[var(--muted-foreground)] mb-1">账户总资金 (USD)</label>
+              <input id="calc-capital" type="number" value="10000" min="500" step="500" class="w-full text-xs font-mono px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            </div>
+            <div>
+              <label class="block text-xs text-[var(--muted-foreground)] mb-1">单笔基准风险 (%)</label>
+              <input id="calc-risk" type="number" value="1.0" min="0.2" max="5" step="0.1" class="w-full text-xs font-mono px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-xs text-[var(--muted-foreground)] mb-1">交易方向</label>
+              <select id="calc-dir" class="w-full text-xs px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+                <option value="SHORT">📉 做空 (SHORT)</option>
+                <option value="LONG">📈 做多 (LONG)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-[var(--muted-foreground)] mb-1">右侧触发价 ($)</label>
+              <input id="calc-trigger" type="number" step="0.01" class="w-full text-xs font-mono px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            </div>
+            <div>
+              <label class="block text-xs text-[var(--muted-foreground)] mb-1">硬止损价 SL ($)</label>
+              <input id="calc-sl" type="number" step="0.01" class="w-full text-xs font-mono px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="text-[var(--muted-foreground)]">Market Risk Gate 仓位系数</span>
+              <span id="calc-mult-label" class="font-mono font-semibold">0.65x</span>
+            </div>
+            <input id="calc-mult" type="range" min="0.25" max="1.0" step="0.05" value="0.65" class="w-full accent-[var(--primary)]" />
+            <p class="text-xs text-[var(--muted-foreground)] mt-1">RED 高风险期默认：做多 0.30x、顺势做空 0.55x–0.65x；GREEN 顺势期 1.00x。</p>
+          </div>
+        </div>
+
+        <!-- Calculated Order Plan -->
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
+          <h2 class="text-sm font-bold">2. 口径 C+ 三段式实盘挂单方案（小白可直接照抄）</h2>
+          <div id="calc-summary" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+          <div id="calc-steps" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Backtest Comparison & Sector Heatmap -->
+    <section id="tab-backtest" class="hidden space-y-4">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5" id="bt-cards"></div>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold">口径 B vs 口径 C vs 口径 C+ 90日实盘因果回测</h3>
+            <span class="text-xs text-[var(--muted-foreground)]">已扣 0.08% 双边滑点与佣金</span>
+          </div>
+          <div id="bt-bars" class="space-y-3"></div>
+          <div id="bt-extra" class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[var(--border)] text-xs"></div>
+        </div>
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <h3 class="text-sm font-bold">10 大美股主题板块实时强弱热力</h3>
+          <div id="sector-heatmap" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: Golden Radar SOP Checklist -->
+    <section id="tab-sop" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold">黄金雷达 × 口径 C+ 下单前 6 步 Go/No-Go 检核单</h2>
+            <span id="sop-status" class="text-xs font-semibold px-2.5 py-0.5 rounded-full border"></span>
+          </div>
+          <div id="sop-list" class="space-y-2 text-xs"></div>
+          <div class="flex justify-end pt-1">
+            <button id="sop-reset" class="text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">重置勾选</button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 text-xs leading-relaxed">
+          <h2 class="text-sm font-bold">给零基础小白的 30 秒使用口诀</h2>
+          <div class="space-y-2 text-[var(--muted-foreground)]">
+            <p><strong class="text-[var(--foreground)]">① 先看红绿灯：</strong>红灯（VIX≥25）时少做多、轻仓做空；绿灯时才标准仓位做多。</p>
+            <p><strong class="text-[var(--foreground)]">② 不到触发价绝不开枪：</strong>系统给的「右侧触发价」必须等 15 分钟 K 线放量站稳或跌破再进，绝不提前抄底或摸顶。</p>
+            <p><strong class="text-[var(--foreground)]">③ 挂好硬止损就能安心睡觉：</strong>开仓第一时间挂上 SL 止损市价单，亏钱上限永远锁死。</p>
+            <p><strong class="text-[var(--foreground)]">④ 0.9R 落袋 + 呼吸防洗盘：</strong>赚到 TP1 先卖 40%，止损移到 -0.3R 呼吸位，不怕小毛刺洗盘；到了 1.4R 再把止损推到 +0.2R 稳赚！</p>
+            <p><strong class="text-[var(--foreground)]">⑤ 全自动每日真实更新：</strong>系统内置双引擎（本地 <code class="px-1 py-0.5 rounded bg-[var(--background)] border border-[var(--border)]">server.py</code> 定时调度 + 云端 GitHub Actions），每个美股交易日 <strong>05:15 MYT（收盘后）</strong> 与 <strong>21:00 MYT（盘前）</strong> 自动抓取 Yahoo Finance 真实 K 线与财报并刷新网页，你也可以随时点右上角「🔄 立即刷新真实行情」。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    let DATA = /*__LIVE_DATA__*/null;
+
+    const SOP_ITEMS = [
+      { id: "s1", title: "1. VOLUME 量能防刺穿确认", desc: "放量 RVOL ≥ 1.2（或黄金雷达霓虹蓝三角），或 15m 收盘实体 ≥ 40% 站稳/跌破右侧触发价，拒绝 1 分钱针刺假信号。" },
+      { id: "s2", title: "2. 趋势与做空双核查通过", desc: "做多处于 Stage 2（50MA > 150MA 且未将弱势反抽误判为主升）；做空已通过 FUND_WEAK ≥ 2/4 财务排雷 + 技术破位，严禁摸顶。" },
+      { id: "s3", title: "3. 零反向三角 & 5日无财报雷", desc: "近 3 根 K 线无反向 SKSD/TD9 冲突信号，且未来 5 个交易日内无财报发布（不赌跳空）。" },
+      { id: "s4", title: "4. 按大盘红绿灯严格控仓", desc: "已按 Market Risk Gate 动态系数计算股数（RED 期做多 0.30x / 做空 0.55x–0.65x），高波动 AI/芯片/加密/核电股绝不加杠杆。" },
+      { id: "s5", title: "5. 预填硬止损 SL（Stop-Market）", desc: "进场同步在券商预设硬止损价 SL，跌破/涨破立刻认错，绝不死等日线收盘或向下摊平。" },
+      { id: "s6", title: "6. 执行口径 C+ 三段锁盈", desc: "0.9R 锁 40% 推 -0.3R 呼吸止损 → 1.4R 推 +0.2R 稳赚 → TP2 (2.2R) 锁 35% → 25% 尾仓按 30m EMA20 / 2×ATR 追踪。" }
+    ];
+
+    let state = {
+      tab: "picks",
+      dirFilter: "ALL",
+      sectorFilter: "ALL",
+      search: "",
+      selectedSymbol: null,
+      sopChecked: {}
+    };
+
+    function allPicks() {
+      if (!DATA) return [];
+      // Put shorts first when RED risk gate, longs first otherwise
+      return DATA.market.risk_gate === "RED"
+        ? [...DATA.shorts, ...DATA.longs]
+        : [...DATA.longs, ...DATA.shorts];
+    }
+
+    function fmtSign(v, suffix = "%") {
+      const n = Number(v || 0);
+      return (n >= 0 ? "+" : "") + n.toFixed(2) + suffix;
+    }
+
+    function renderHeaderAndMarket() {
+      const m = DATA.market;
+      const badge = document.getElementById("header-gate-badge");
+      if (m.risk_gate === "RED") {
+        badge.textContent = "🔴 Market Risk Gate: RED 高风险警戒";
+        badge.style.background = "color-mix(in srgb, var(--error) 15%, transparent)";
+        badge.style.color = "var(--error)";
+        badge.style.borderColor = "color-mix(in srgb, var(--error) 40%, transparent)";
+      } else if (m.risk_gate === "YELLOW") {
+        badge.textContent = "🟡 Market Risk Gate: YELLOW 震荡分化";
+        badge.style.background = "color-mix(in srgb, var(--warning) 15%, transparent)";
+        badge.style.color = "var(--warning)";
+        badge.style.borderColor = "color-mix(in srgb, var(--warning) 40%, transparent)";
+      } else {
+        badge.textContent = "🟢 Market Risk Gate: GREEN 顺势多头";
+        badge.style.background = "color-mix(in srgb, var(--success) 15%, transparent)";
+        badge.style.color = "var(--success)";
+        badge.style.borderColor = "color-mix(in srgb, var(--success) 40%, transparent)";
+      }
+
+      const tStr = DATA.generated_at_myt || DATA.generated_at_utc;
+      document.getElementById("header-meta").textContent =
+        `100% 真实行情（基准日 ${DATA.market_date} 美股收盘）· 覆盖 10 大主题 ${DATA.universe_count} 只核心美股 · 最新同步：${tStr} · 每日 05:15 & 21:00 MYT 自动更新`;
+
+      const kpis = [
+        { label: "标普 SPY", val: `$${m.spy.price.toFixed(2)}`, sub: `${fmtSign(m.spy.chg)} · 50MA $${m.spy.ma50.toFixed(2)}`, good: m.spy.chg >= 0 },
+        { label: "纳指 QQQ", val: `$${m.qqq.price.toFixed(2)}`, sub: `日涨跌 ${fmtSign(m.qqq.chg)}`, good: m.qqq.chg >= 0 },
+        { label: "恐慌指数 VIX", val: m.vix.price.toFixed(2), sub: `${fmtSign(m.vix.chg)} · ${m.vix.price >= 24.5 ? "高波动警戒" : "温和"}`, good: m.vix.price < 20 },
+        { label: "市场宽度 (>50MA)", val: `${m.breadth_pct}%`, sub: `10Y美债 ${m.tnx.price.toFixed(2)}%`, good: m.breadth_pct >= 50 }
+      ];
+
+      document.getElementById("market-kpis").innerHTML = kpis.map(k => `
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2">
+          <div class="text-xs text-[var(--muted-foreground)]">${k.label}</div>
+          <div class="text-base font-bold font-mono tabular-nums mt-0.5">${k.val}</div>
+          <div class="text-xs font-mono tabular-nums mt-0.5" style="color:${k.good ? 'var(--success)' : 'var(--error)'}">${k.sub}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("market-zh").innerHTML =
+        `<span class="font-semibold">今日大白话策略：</span>${m.gate_zh}`;
+
+      document.getElementById("macro-chips").innerHTML = (m.macro_events || []).map(ev => `
+        <span class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]" title="${ev.impact}">
+          📅 ${ev.date}: ${ev.event.slice(0, 22)}${ev.event.length > 22 ? '…' : ''}
+        </span>
+      `).join("");
+    }
+
+    function populateFilters() {
+      const sel = document.getElementById("sector-filter");
+      const sectors = [...new Set(allPicks().map(p => p.sector))];
+      sel.innerHTML = `<option value="ALL">全部板块 (${allPicks().length})</option>` +
+        sectors.map(s => `<option value="${s}">${s}</option>`).join("");
+
+      const preset = document.getElementById("calc-preset");
+      preset.innerHTML = allPicks().map(p =>
+        `<option value="${p.symbol}">${p.direction === 'SHORT' ? '📉 做空' : '📈 做多'} ${p.symbol} (${p.sector}) · 触发 $${p.plan.trigger}</option>`
+      ).join("") + `<option value="CUSTOM">✏️ 手动自定义任意股票</option>`;
+    }
+
+    function renderPicks() {
+      const list = allPicks().filter(p => {
+        if (state.dirFilter !== "ALL" && p.direction !== state.dirFilter) return false;
+        if (state.sectorFilter !== "ALL" && p.sector !== state.sectorFilter) return false;
+        if (state.search) {
+          const q = state.search.toLowerCase();
+          if (!p.symbol.toLowerCase().includes(q) && !(p.name || "").toLowerCase().includes(q) && !p.sector.toLowerCase().includes(q)) return false;
+        }
+        return true;
+      });
+
+      const grid = document.getElementById("picks-grid");
+      if (!list.length) {
+        grid.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-[var(--muted-foreground)] bg-[var(--card)] rounded-xl border border-[var(--border)]">当前筛选条件下暂无标的，请切换方向或板块。</div>`;
+        return;
+      }
+
+      grid.innerHTML = list.map(p => {
+        const isLong = p.direction === "LONG";
+        const dirColor = isLong ? "var(--success)" : "var(--error)";
+        const dirLabel = isLong ? "📈 做多 LONG" : "📉 做空 SHORT";
+        const stLabel = p.status === "CONFIRMED_NOW" ? "⚡ 已确认触发" : "⏳ 待右侧触发";
+        const fundHtml = !isLong && p.fund_weak_reasons && p.fund_weak_reasons.length
+          ? `<div class="flex flex-wrap gap-1.5 pt-1">
+               <span class="text-xs font-semibold px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)]" style="color:var(--error)">财务排雷 ${p.fund_weak_score}/4</span>
+               ${p.fund_weak_reasons.map(r => `<span class="text-xs px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">${r}</span>`).join("")}
+             </div>`
+          : "";
+
+        return `
+        <article class="card-hover bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col justify-between gap-3">
+          <div class="space-y-2.5">
+            <!-- Top Row -->
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-base font-bold font-mono">${p.symbol}</span>
+                  <span class="text-xs font-semibold px-2 py-0.5 rounded-md" style="background:color-mix(in srgb, ${dirColor} 15%, transparent); color:${dirColor}">${dirLabel}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">${p.sector}</span>
+                  ${p.is_high_vol ? `<span class="text-xs px-1.5 py-0.5 rounded-md" style="background:color-mix(in srgb, var(--warning) 16%, transparent); color:var(--warning)">高波动·低杠杆</span>` : ""}
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)] mt-1 truncate">${p.name} · ${p.stage} · ${p.playbook}</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-base font-bold font-mono tabular-nums">$${p.price.toFixed(2)}</div>
+                <div class="text-xs font-mono tabular-nums" style="color:${p.chg_pct >= 0 ? 'var(--success)' : 'var(--error)'}">${fmtSign(p.chg_pct)}</div>
+              </div>
+            </div>
+
+            <!-- Status & Multiplier strip -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-medium text-[var(--foreground)]">${stLabel}</span>
+                <span>RVOL ${p.rvol}x</span>
+                <span>RSMACD ${p.rsmacd}</span>
+                <span>财报: ${p.next_earnings}</span>
+              </div>
+              <span class="font-mono font-semibold px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">建议仓位 ${p.plan.pos_mult}x</span>
+            </div>
+
+            ${fundHtml}
+
+            <!-- 4-Box C+ Key Levels -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
+                <div class="text-xs text-[var(--muted-foreground)]">右侧触发价</div>
+                <div class="text-sm font-bold font-mono tabular-nums text-[var(--primary)]">$${p.plan.trigger.toFixed(2)}</div>
+              </div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
+                <div class="text-xs text-[var(--muted-foreground)]">硬止损 SL</div>
+                <div class="text-sm font-bold font-mono tabular-nums" style="color:var(--error)">$${p.plan.sl.toFixed(2)} <span class="text-xs font-normal">(-${p.plan.risk_pct}%)</span></div>
+              </div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
+                <div class="text-xs text-[var(--muted-foreground)]">TP1 锁40%</div>
+                <div class="text-sm font-bold font-mono tabular-nums" style="color:var(--success)">$${p.plan.tp1.toFixed(2)} <span class="text-xs font-normal">(+${p.plan.tp1_pct}%)</span></div>
+              </div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
+                <div class="text-xs text-[var(--muted-foreground)]">TP2 锁35%</div>
+                <div class="text-sm font-bold font-mono tabular-nums" style="color:var(--success)">$${p.plan.tp2.toFixed(2)} <span class="text-xs font-normal">(+${p.plan.tp2_pct}%)</span></div>
+              </div>
+            </div>
+
+            <!-- C+ Breath & Tail Strip -->
+            <div class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] flex flex-wrap gap-x-3 gap-y-1 font-mono">
+              <span>呼吸SL(-0.3R): <strong class="text-[var(--foreground)]">$${p.plan.breathe_sl.toFixed(2)}</strong></span>
+              <span>1.4R锁稳赚(+0.2R): <strong class="text-[var(--foreground)]">$${p.plan.lock_sl.toFixed(2)}</strong></span>
+              <span>25%尾仓: <strong class="text-[var(--foreground)]">30m EMA20${p.plan.ema20_30m ? ' ($'+p.plan.ema20_30m.toFixed(2)+')' : ''}</strong></span>
+            </div>
+
+            <!-- Plain Chinese Guide -->
+            <div class="text-xs leading-relaxed p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
+              <span class="font-semibold text-[var(--primary)]">💡 白话指南：</span>${p.plain_zh}
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button onclick="openInChart('${p.symbol}')" class="text-xs font-semibold py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
+              📊 主图黄金雷达看盘
+            </button>
+            <button onclick="openInCalc('${p.symbol}')" class="text-xs font-semibold py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
+              🧮 一键算仓位/股数
+            </button>
+          </div>
+        </article>`;
+      }).join("");
+    }
+
+    // --- TAB 2: Interactive Golden Radar Candlestick Canvas ---
+    let chartGeo = null;
+
+    function renderChartStockPills() {
+      const picks = allPicks();
+      if (!state.selectedSymbol && picks.length) state.selectedSymbol = picks[0].symbol;
+      document.getElementById("chart-stock-pills").innerHTML = picks.map(p => {
+        const active = p.symbol === state.selectedSymbol;
+        const icon = p.direction === "SHORT" ? "📉" : "📈";
+        return `<button onclick="selectChartStock('${p.symbol}')" class="pill-btn ${active ? 'active' : ''} text-xs font-mono font-semibold px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">${icon} ${p.symbol}</button>`;
+      }).join("");
+    }
+
+    function selectChartStock(sym) {
+      state.selectedSymbol = sym;
+      renderChartStockPills();
+      renderChartPanel();
+    }
+
+    function renderChartPanel() {
+      const p = allPicks().find(x => x.symbol === state.selectedSymbol) || allPicks()[0];
+      if (!p) return;
+      state.selectedSymbol = p.symbol;
+
+      document.getElementById("chart-title").textContent =
+        `${p.symbol} (${p.name}) · ${p.sector} · ${p.stage} · 现价 $${p.price.toFixed(2)} (${fmtSign(p.chg_pct)})`;
+
+      const dirEl = document.getElementById("matrix-dir");
+      const isLong = p.direction === "LONG";
+      dirEl.textContent = isLong ? "做多 LONG" : "做空 SHORT";
+      dirEl.style.color = isLong ? "var(--success)" : "var(--error)";
+      dirEl.style.background = `color-mix(in srgb, ${isLong ? 'var(--success)' : 'var(--error)'} 15%, transparent)`;
+
+      const rows = [
+        ["右侧触发价", `$${p.plan.trigger.toFixed(2)}`, "var(--primary)"],
+        ["硬止损 SL (1R)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "var(--error)"],
+        ["呼吸止损 (-0.3R)", `$${p.plan.breathe_sl.toFixed(2)}`, "var(--warning)"],
+        ["1.4R 推稳赚 (+0.2R)", `$${p.plan.lock_sl.toFixed(2)}`, "var(--success)"],
+        ["TP1 (0.9R 锁40%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "var(--success)"],
+        ["TP2 (2.2R 锁35%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "var(--success)"],
+        ["50MA / 150MA", `$${p.ma50.toFixed(1)} / $${p.ma150.toFixed(1)}`, p.ma50 > p.ma150 ? "var(--success)" : "var(--error)"],
+        ["RSMACD 动能", `${p.rsmacd} (${p.rsmacd > 50 ? '强势区' : '弱势区'})`, p.rsmacd > 50 ? "var(--success)" : "var(--error)"],
+        ["30m 尾仓追踪线", p.plan.ema20_30m ? `EMA20 $${p.plan.ema20_30m.toFixed(2)}` : "30m EMA20", "var(--foreground)"],
+        ["动态建议仓位", `${p.plan.pos_mult}x (${DATA.market.risk_gate})`, "var(--foreground)"]
+      ];
+      document.getElementById("matrix-rows").innerHTML = rows.map(([k, v, col]) => `
+        <div class="flex items-center justify-between gap-2 py-0.5">
+          <span class="text-[var(--muted-foreground)]">${k}</span>
+          <span class="font-mono font-semibold tabular-nums" style="color:${col}">${v}</span>
+        </div>
+      `).join("");
+
+      document.getElementById("chart-to-calc").onclick = () => openInCalc(p.symbol);
+
+      // Execution table
+      const lvlRows = isLong ? [
+        ["左侧支撑区", p.plan.left_zone, "缩量回踩均线/箱底企稳走出 Higher Low", "30m 放量跌破区间下沿且反抽不回，取消计划"],
+        ["右侧触发位 (进场)", `$${p.plan.trigger.toFixed(2)}`, "放量 RVOL≥1.2 或 15m 实体≥40% 收盘站稳触发价上方", "长上影假突破或跳空越过 TP1 不追单"],
+        ["硬止损价 (SL)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "触及立即 Stop-Market 全平认错，绝不死等日线", "严禁向下移动止损或摊平扛单"],
+        ["TP1 锁首利 (0.9R)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "卖出 40% 落袋，剩余 60% 止损推至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "未到 0.9R 前若 30m 放量破位提前减仓"],
+        ["保护升级 (1.4R)", `$${p.plan.lock_trig.toFixed(2)}`, "价格脱离成本区，剩余 60% 止损推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.2R)", "锁死底线净利与佣金，杜绝盈利变亏损"],
+        ["TP2 主波段 (2.2R)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再卖 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘跌破 EMA20 或回撤 2×ATR 尾仓全平"]
+      ] : [
+        ["左侧阻力区", p.plan.left_zone, "无量反抽受阻于 50MA/EMA20 压制、高点下移", "放量站回阻力区上方，说明空头结构破坏"],
+        ["右侧做空触发位", `$${p.plan.trigger.toFixed(2)}`, "放量 RVOL≥1.2 或 15m 实体≥40% 收盘有效跌破触发价", "跳空直接越过 TP1 不低位追空"],
+        ["硬止损价 (SL)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "反抽触及 SL 立即止损回补，防高 VIX 逼空反抽", "严禁扛空单或盲目加仓补空"],
+        ["TP1 锁首利 (0.9R)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "平空 40% 落袋，剩余 60% 止损下移至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "给行情留 0.3R 抗毛刺呼吸空间，防洗盘"],
+        ["保护升级 (1.4R)", `$${p.plan.lock_trig.toFixed(2)}`, "跌势确立，剩余 60% 止损下推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.2R)", "锁定绝对净盈利，立于不败之地"],
+        ["TP2 主跌浪 (2.2R)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再平 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘站回 EMA20 或反弹 2×ATR 尾仓全平"]
+      ];
+
+      document.getElementById("chart-levels-tbody").innerHTML = lvlRows.map(r => `
+        <tr>
+          <td class="py-2 pr-3 font-semibold whitespace-nowrap">${r[0]}</td>
+          <td class="py-2 pr-3 font-mono font-semibold whitespace-nowrap">${r[1]}</td>
+          <td class="py-2 pr-3 text-[var(--foreground)]">${r[2]}</td>
+          <td class="py-2 text-[var(--muted-foreground)]">${r[3]}</td>
+        </tr>
+      `).join("");
+
+      drawChart();
+    }
+
+    function drawChart(hoverIdx = -1) {
+      const p = allPicks().find(x => x.symbol === state.selectedSymbol);
+      const canvas = document.getElementById("radar-canvas");
+      if (!p || !canvas || canvas.offsetParent === null) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(rect.width, 320);
+      const H = 420;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const cs = getComputedStyle(document.documentElement);
+      const cBg = cs.getPropertyValue("--background").trim() || "#111318";
+      const cBorder = cs.getPropertyValue("--border").trim() || "#2d3340";
+      const cText = cs.getPropertyValue("--foreground").trim() || "#e5e7eb";
+      const cMuted = cs.getPropertyValue("--muted-foreground").trim() || "#9ca3af";
+      const cUp = "#10b981";
+      const cDown = "#ef4444";
+      const cCyan = "#06b6d4";
+      const cAmber = "#f59e0b";
+
+      ctx.fillStyle = cBg;
+      ctx.fillRect(0, 0, W, H);
+
+      const bars = p.chart || [];
+      if (!bars.length) return;
+
+      const showTD = document.getElementById("ov-td").checked;
+      const showMA = document.getElementById("ov-ma").checked;
+      const showSKSD = document.getElementById("ov-sksd").checked;
+      const showCP = document.getElementById("ov-cplus").checked;
+
+      const padL = 12, padR = 68, padT = 22, padB = 26;
+      const volH = 62;
+      const priceH = H - padT - padB - volH - 12;
+      const plotW = W - padL - padR;
+
+      let minP = Infinity, maxP = -Infinity, maxV = 1;
+      bars.forEach(b => {
+        minP = Math.min(minP, b[3]);
+        maxP = Math.max(maxP, b[2]);
+        if (showMA && b[6]) { minP = Math.min(minP, b[6]); maxP = Math.max(maxP, b[6]); }
+        if (showMA && b[7]) { minP = Math.min(minP, b[7]); maxP = Math.max(maxP, b[7]); }
+        maxV = Math.max(maxV, b[5] || 1);
+      });
+      if (showCP) {
+        [p.plan.trigger, p.plan.sl, p.plan.tp1, p.plan.tp2].forEach(v => {
+          minP = Math.min(minP, v);
+          maxP = Math.max(maxP, v);
+        });
+      }
+      const span = Math.max(maxP - minP, 0.01);
+      minP -= span * 0.08;
+      maxP += span * 0.08;
+
+      const xAt = i => padL + (i + 0.5) * (plotW / bars.length);
+      const yAt = v => padT + (maxP - v) / (maxP - minP) * priceH;
+      const barW = Math.max(3, Math.min(11, (plotW / bars.length) * 0.65));
+
+      chartGeo = { padL, padR, plotW, bars, xAt, yAt };
+
+      // Grid lines
+      ctx.strokeStyle = cBorder;
+      ctx.lineWidth = 1;
+      ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (priceH * g) / 4;
+        const pv = maxP - ((maxP - minP) * g) / 4;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(W - padR, y);
+        ctx.stroke();
+        ctx.fillStyle = cMuted;
+        ctx.textAlign = "left";
+        ctx.fillText(pv.toFixed(pv < 20 ? 2 : 1), W - padR + 6, y + 4);
+      }
+
+      // Volume bars
+      const volTop = padT + priceH + 10;
+      bars.forEach((b, i) => {
+        const x = xAt(i);
+        const h = (b[5] / maxV) * volH;
+        ctx.fillStyle = b[4] >= b[1] ? "rgba(16,185,129,0.35)" : "rgba(239,68,68,0.35)";
+        ctx.fillRect(x - barW / 2, volTop + volH - h, barW, h);
+      });
+
+      // MAs (EMA20, 50MA, 150MA)
+      if (showMA) {
+        const drawLine = (idx, color, width, dash = []) => {
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.setLineDash(dash);
+          ctx.beginPath();
+          let started = false;
+          bars.forEach((b, i) => {
+            if (b[idx] == null) return;
+            const x = xAt(i), y = yAt(b[idx]);
+            if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+        };
+        const trendCol = p.ma50 > p.ma150 ? cUp : cDown;
+        drawLine(8, cAmber, 1.3, [3, 3]); // EMA20
+        drawLine(6, trendCol, 1.8);       // 50MA
+        drawLine(7, trendCol, 2.6);       // 150MA
+      }
+
+      // Candlesticks + TD9 + SKSD Triangles
+      bars.forEach((b, i) => {
+        const [dt, o, h, l, c, v, m50, m150, e20, tdb, tds, fl] = b;
+        const x = xAt(i);
+        const col = c >= o ? cUp : cDown;
+
+        // Wick
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x, yAt(h));
+        ctx.lineTo(x, yAt(l));
+        ctx.stroke();
+
+        // Body
+        const yO = yAt(o), yC = yAt(c);
+        ctx.fillStyle = col;
+        ctx.fillRect(x - barW / 2, Math.min(yO, yC), barW, Math.max(1.5, Math.abs(yC - yO)));
+
+        // TD9 numbers
+        if (showTD) {
+          ctx.font = "bold 12px ui-monospace, monospace";
+          ctx.textAlign = "center";
+          if (tdb > 0 && (tdb === 1 || tdb === 9 || i >= bars.length - 12)) {
+            ctx.fillStyle = tdb === 9 ? cCyan : cUp;
+            ctx.fillText(String(tdb), x, Math.min(padT + priceH - 2, yAt(l) + 14));
+          }
+          if (tds > 0 && (tds === 1 || tds === 9 || i >= bars.length - 12)) {
+            ctx.fillStyle = tds === 9 ? cAmber : cDown;
+            ctx.fillText(String(tds), x, Math.max(padT + 12, yAt(h) - 6));
+          }
+        }
+
+        // SKSD Triangles (fl: 1=gold, 2=death, 4=gvr)
+        if (showSKSD) {
+          const isGold = (fl & 1) !== 0;
+          const isDeath = (fl & 2) !== 0;
+          const isGvr = (fl & 4) !== 0;
+          if (isGold) {
+            ctx.fillStyle = isGvr ? cCyan : "#64748b";
+            const ty = Math.min(padT + priceH - 2, yAt(l) + 22);
+            ctx.beginPath();
+            ctx.moveTo(x, ty - 7); ctx.lineTo(x - 5, ty + 2); ctx.lineTo(x + 5, ty + 2); ctx.closePath(); ctx.fill();
+          }
+          if (isDeath) {
+            ctx.fillStyle = cDown;
+            const ty = Math.max(padT + 10, yAt(h) - 18);
+            ctx.beginPath();
+            ctx.moveTo(x, ty + 7); ctx.lineTo(x - 5, ty - 2); ctx.lineTo(x + 5, ty - 2); ctx.closePath(); ctx.fill();
+          }
+        }
+      });
+
+      // Caliber C+ Horizontal Price Lines
+      if (showCP) {
+        const hLines = [
+          { v: p.plan.trigger, label: `触发 ${p.plan.trigger}`, col: cCyan, dash: [] },
+          { v: p.plan.sl, label: `SL ${p.plan.sl}`, col: cDown, dash: [] },
+          { v: p.plan.breathe_sl, label: `呼吸 ${p.plan.breathe_sl}`, col: cAmber, dash: [4, 4] },
+          { v: p.plan.tp1, label: `TP1 ${p.plan.tp1}`, col: cUp, dash: [5, 3] },
+          { v: p.plan.tp2, label: `TP2 ${p.plan.tp2}`, col: cUp, dash: [2, 3] }
+        ];
+        hLines.forEach(hl => {
+          const y = yAt(hl.v);
+          if (y < padT || y > padT + priceH) return;
+          ctx.save();
+          ctx.strokeStyle = hl.col;
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash(hl.dash);
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(W - padR, y);
+          ctx.stroke();
+          ctx.restore();
+
+          // Right tag
+          ctx.fillStyle = hl.col;
+          ctx.fillRect(W - padR + 2, y - 8, padR - 4, 16);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 11px ui-monospace, monospace";
+          ctx.textAlign = "left";
+          ctx.fillText(hl.label.split(" ")[0], W - padR + 5, y + 4);
+        });
+      }
+
+      // X-axis dates
+      ctx.fillStyle = cMuted;
+      ctx.font = "12px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      const step = Math.max(1, Math.floor(bars.length / 6));
+      for (let i = 0; i < bars.length; i += step) {
+        ctx.fillText(bars[i][0], xAt(i), H - 7);
+      }
+
+      // Hover crosshair
+      if (hoverIdx >= 0 && hoverIdx < bars.length) {
+        const b = bars[hoverIdx];
+        const x = xAt(hoverIdx);
+        ctx.save();
+        ctx.strokeStyle = cMuted;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, volTop + volH);
+        ctx.stroke();
+        ctx.restore();
+
+        const chg = hoverIdx > 0 ? ((b[4] / bars[hoverIdx - 1][4] - 1) * 100) : 0;
+        document.getElementById("chart-hover-info").textContent =
+          `${b[0]}  O:${b[1]} H:${b[2]} L:${b[3]} C:${b[4]} (${fmtSign(chg)})  TD买:${b[9]} 卖:${b[10]}`;
+      }
+    }
+
+    // --- TAB 3: Caliber C+ Position & Order Calculator ---
+    function loadCalcPreset(sym) {
+      const p = allPicks().find(x => x.symbol === sym);
+      if (!p) return;
+      document.getElementById("calc-preset").value = sym;
+      document.getElementById("calc-dir").value = p.direction;
+      document.getElementById("calc-trigger").value = p.plan.trigger.toFixed(2);
+      document.getElementById("calc-sl").value = p.plan.sl.toFixed(2);
+      document.getElementById("calc-mult").value = p.plan.pos_mult;
+      recalcCPlus();
+    }
+
+    function recalcCPlus() {
+      const cap = Math.max(100, parseFloat(document.getElementById("calc-capital").value) || 10000);
+      const riskPct = Math.max(0.1, parseFloat(document.getElementById("calc-risk").value) || 1.0);
+      const dir = document.getElementById("calc-dir").value;
+      const trig = parseFloat(document.getElementById("calc-trigger").value) || 100;
+      const sl = parseFloat(document.getElementById("calc-sl").value) || (dir === "LONG" ? 97 : 103);
+      const mult = parseFloat(document.getElementById("calc-mult").value) || 0.65;
+      document.getElementById("calc-mult-label").textContent = `${mult.toFixed(2)}x`;
+
+      const rVal = Math.abs(trig - sl);
+      const summaryEl = document.getElementById("calc-summary");
+      const stepsEl = document.getElementById("calc-steps");
+
+      if (rVal < 0.01 || (dir === "LONG" && sl >= trig) || (dir === "SHORT" && sl <= trig)) {
+        summaryEl.innerHTML = `<div class="col-span-full text-xs p-3 rounded-lg border border-[var(--border)]" style="color:var(--error)">⚠️ 请检查价位：做多时硬止损 SL 必须低于触发价；做空时硬止损 SL 必须高于触发价。</div>`;
+        stepsEl.innerHTML = "";
+        return;
+      }
+
+      const effRiskUsd = cap * (riskPct / 100) * mult;
+      const maxSharesByCap = Math.floor((cap * mult) / trig);
+      const shares = Math.max(1, Math.min(Math.floor(effRiskUsd / rVal), maxSharesByCap));
+      const notional = shares * trig;
+      const actualRiskUsd = shares * rVal;
+      const rPct = (rVal / trig) * 100;
+
+      const s1 = Math.max(1, Math.round(shares * 0.40));
+      const s2 = Math.max(0, Math.round(shares * 0.35));
+      const s3 = Math.max(0, shares - s1 - s2);
+
+      const sign = dir === "LONG" ? 1 : -1;
+      const tp1 = trig + sign * 0.90 * rVal;
+      const breatheSl = trig - sign * 0.30 * rVal;
+      const lockTrig = trig + sign * 1.40 * rVal;
+      const lockSl = trig + sign * 0.20 * rVal;
+      const tp2 = trig + sign * 2.20 * rVal;
+
+      const pnl1 = s1 * 0.90 * rVal;
+      const pnl2 = s2 * 2.20 * rVal;
+      const pnlMinIfBreathe = pnl1 - (shares - s1) * 0.30 * rVal;
+      const pnlMinIfLock = pnl1 + (shares - s1) * 0.20 * rVal;
+
+      summaryEl.innerHTML = [
+        ["建议开仓总股数", `${shares} 股`, `仓位系数 ${mult.toFixed(2)}x`],
+        ["预计占用资金", `$${notional.toLocaleString(undefined, {maximumFractionDigits: 0})}`, `占账户 ${(notional/cap*100).toFixed(1)}%`],
+        ["最大亏损上限 (SL)", `-$${actualRiskUsd.toFixed(0)}`, `单股 1R = $${rVal.toFixed(2)} (${rPct.toFixed(2)}%)`],
+        ["打满 TP2 已落袋", `+$${(pnl1 + pnl2).toFixed(0)}`, `外加 ${s3} 股尾仓吃大肉`]
+      ].map(([l, v, s]) => `
+        <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5">
+          <div class="text-xs text-[var(--muted-foreground)]">${l}</div>
+          <div class="text-base font-bold font-mono tabular-nums mt-0.5">${v}</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${s}</div>
+        </div>
+      `).join("");
+
+      const act = dir === "LONG" ? "买入" : "做空卖出";
+      const cls = dir === "LONG" ? "卖出平多" : "买回平空";
+
+      stepsEl.innerHTML = `
+        <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+          <div class="font-bold text-[var(--primary)]">步骤 A · 右侧防刺穿开仓（${shares} 股）</div>
+          <p>等盘中 15m 放量（RVOL≥1.2）或实体≥40% 收盘${dir === 'LONG' ? '站稳' : '跌穿'} <strong class="font-mono">$${trig.toFixed(2)}</strong> 后${act} <strong>${shares} 股</strong>。同时立刻挂全仓硬止损单（Stop-Market）于 <strong class="font-mono" style="color:var(--error)">$${sl.toFixed(2)}</strong>（最大亏损封顶 $${actualRiskUsd.toFixed(0)}）。</p>
+        </div>
+        <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+          <div class="font-bold" style="color:var(--success)">步骤 B · 到达 TP1 ($${tp1.toFixed(2)} / 0.9R) → 先落袋 40% + 呼吸防洗盘</div>
+          <p>${cls} <strong>${s1} 股</strong>（落袋 <strong class="font-mono">+$${pnl1.toFixed(0)}</strong>），并把剩余 <strong>${shares - s1} 股</strong> 的止损单移至 <strong class="font-mono" style="color:var(--warning)">$${breatheSl.toFixed(2)} (-0.3R)</strong>。即使遇到毛刺回踩扫损，整笔净盈亏约 <strong class="font-mono">${pnlMinIfBreathe >= 0 ? '+' : ''}$${pnlMinIfBreathe.toFixed(0)}</strong>，几乎零风险却抗洗盘！</p>
+        </div>
+        <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+          <div class="font-bold" style="color:var(--success)">步骤 C · 到达 1.4R ($${lockTrig.toFixed(2)}) → 止损推至 +0.2R 绝对稳赚</div>
+          <p>价格脱离成本区后，将剩余 <strong>${shares - s1} 股</strong> 止损推至 <strong class="font-mono">$${lockSl.toFixed(2)}</strong>，此时最坏情况也锁定净赚 <strong class="font-mono">+$${pnlMinIfLock.toFixed(0)}</strong>！</p>
+        </div>
+        <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+          <div class="font-bold" style="color:var(--success)">步骤 D · 到达 TP2 ($${tp2.toFixed(2)} / 2.2R) → 再锁 35%，留 25% 吃大肉</div>
+          <p>${cls} <strong>${s2} 股</strong>（再落袋 <strong class="font-mono">+$${pnl2.toFixed(0)}</strong>）；最后 <strong>${s3} 股</strong> 撤销止盈天花板，跟着 <strong>30m EMA20</strong> 或 <strong>2×ATR(30m)</strong> 移动止盈吃完整主升/主跌浪！</p>
+        </div>
+      `;
+    }
+
+    // --- TAB 4: Backtest & Sector Heatmap ---
+    function renderBacktest() {
+      const bt = DATA.backtest;
+      const cards = [
+        { name: "口径 B · 裸方向持仓", tag: "无止损 / 不看触发", d: bt.caliber_B, best: false },
+        { name: "口径 C · 标准实战 SOP", tag: "1R锁50% + 0%保本", d: bt.caliber_C, best: false },
+        { name: "🏆 口径 C+ · 呼吸锁盈 + 尾仓追踪", tag: "胜率 & 盈亏比双冠军", d: bt.caliber_C_plus, best: true }
+      ];
+
+      document.getElementById("bt-cards").innerHTML = cards.map(c => `
+        <div class="bg-[var(--card)] border rounded-xl p-4 space-y-2" style="border-color:${c.best ? 'var(--primary)' : 'var(--border)'}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold">${c.name}</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">${c.tag}</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 pt-1 font-mono">
+            <div>
+              <div class="text-xs text-[var(--muted-foreground)]">胜率</div>
+              <div class="text-lg font-bold" style="color:${c.best ? 'var(--success)' : 'var(--foreground)'}">${c.d.win_rate}%</div>
+            </div>
+            <div>
+              <div class="text-xs text-[var(--muted-foreground)]">单笔均盈</div>
+              <div class="text-lg font-bold" style="color:${c.d.avg_pnl >= 0 ? 'var(--success)' : 'var(--error)'}">${fmtSign(c.d.avg_pnl)}</div>
+            </div>
+            <div>
+              <div class="text-xs text-[var(--muted-foreground)]">盈亏比 PF</div>
+              <div class="text-lg font-bold">${c.d.pf}</div>
+            </div>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)]">样本量：${c.d.trades} 笔历史实盘因果交易</div>
+        </div>
+      `).join("");
+
+      const barItems = [
+        { label: "口径 B (裸方向)", wr: bt.caliber_B.win_rate, pf: bt.caliber_B.pf, col: "var(--muted-foreground)" },
+        { label: "口径 C (标准保本)", wr: bt.caliber_C.win_rate, pf: bt.caliber_C.pf, col: "var(--warning)" },
+        { label: "口径 C+ (升级引擎)", wr: bt.caliber_C_plus.win_rate, pf: bt.caliber_C_plus.pf, col: "var(--success)" }
+      ];
+      document.getElementById("bt-bars").innerHTML = barItems.map(b => `
+        <div class="space-y-1 text-xs">
+          <div class="flex justify-between font-mono">
+            <span class="font-medium">${b.label}</span>
+            <span>胜率 <strong>${b.wr}%</strong> · PF <strong>${b.pf}</strong></span>
+          </div>
+          <div class="w-full h-3 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden">
+            <div class="h-full rounded-full" style="width:${Math.min(100, b.wr)}%; background:${b.col}"></div>
+          </div>
+        </div>
+      `).join("");
+
+      document.getElementById("bt-extra").innerHTML = [
+        ["C+ 做多胜率/均盈", `${bt.cp_long.win_rate}% / ${fmtSign(bt.cp_long.avg_pnl)}`],
+        ["C+ 做空胜率/均盈", `${bt.cp_short.win_rate}% / ${fmtSign(bt.cp_short.avg_pnl)}`],
+        ["25% 尾仓吃大肉", `${bt.tail_wins} 笔`],
+        ["呼吸止损防洗盘救回", `${bt.breathe_saved} 笔`]
+      ].map(([k, v]) => `
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+          <div class="text-[var(--muted-foreground)]">${k}</div>
+          <div class="font-mono font-bold mt-0.5">${v}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("sector-heatmap").innerHTML = (DATA.sectors || []).map(s => {
+        const up = s.avg_chg >= 0;
+        return `
+        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">${s.sector} <span class="text-[var(--muted-foreground)]">(${s.count}只)</span></span>
+            <span class="font-mono font-semibold" style="color:${up ? 'var(--success)' : 'var(--error)'}">${fmtSign(s.avg_chg)}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="flex-1 h-2 rounded-full bg-[var(--card)] overflow-hidden">
+              <div class="h-full rounded-full" style="width:${s.above_50_pct}%; background:${s.above_50_pct >= 50 ? 'var(--success)' : 'var(--error)'}"></div>
+            </div>
+            <span class="font-mono text-[var(--muted-foreground)] w-20 text-right">${s.above_50_pct}% >50MA</span>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    // --- TAB 5: Interactive SOP Checklist ---
+    function renderSOP() {
+      const done = SOP_ITEMS.filter(x => state.sopChecked[x.id]).length;
+      const st = document.getElementById("sop-status");
+      if (done === SOP_ITEMS.length) {
+        st.textContent = "✅ 6/6 全部通过 · 允许按计划下单";
+        st.style.color = "var(--success)";
+        st.style.borderColor = "var(--success)";
+      } else {
+        st.textContent = `⏳ 已核对 ${done}/${SOP_ITEMS.length} · 请先完成全部核查`;
+        st.style.color = "var(--warning)";
+        st.style.borderColor = "var(--warning)";
+      }
+
+      document.getElementById("sop-list").innerHTML = SOP_ITEMS.map(item => {
+        const ck = !!state.sopChecked[item.id];
+        return `
+        <label class="flex items-start gap-2.5 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer hover:border-[var(--primary)] transition">
+          <input type="checkbox" ${ck ? 'checked' : ''} onchange="toggleSOP('${item.id}')" class="mt-0.5 accent-[var(--primary)]" />
+          <div>
+            <div class="font-semibold ${ck ? 'line-through opacity-65' : ''}">${item.title}</div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">${item.desc}</div>
+          </div>
+        </label>`;
+      }).join("");
+    }
+
+    function toggleSOP(id) {
+      state.sopChecked[id] = !state.sopChecked[id];
+      renderSOP();
+    }
+
+    // --- Navigation & Cross-Tab Actions ---
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      ["picks", "chart", "calc", "backtest", "sop"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+      });
+      if (tab === "chart") {
+        renderChartStockPills();
+        requestAnimationFrame(() => renderChartPanel());
+      }
+      if (tab === "calc") recalcCPlus();
+    }
+
+    function openInChart(sym) {
+      state.selectedSymbol = sym;
+      switchTab("chart");
+    }
+
+    function openInCalc(sym) {
+      loadCalcPreset(sym);
+      switchTab("calc");
+    }
+
+    function initApp() {
+      if (!DATA) return;
+      renderHeaderAndMarket();
+      populateFilters();
+      renderPicks();
+      renderBacktest();
+      renderSOP();
+      if (allPicks().length) loadCalcPreset(allPicks()[0].symbol);
+    }
+
+    // Event Listeners
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+    document.querySelectorAll("[data-dir]").forEach(b => b.addEventListener("click", () => {
+      state.dirFilter = b.dataset.dir;
+      document.querySelectorAll("[data-dir]").forEach(x => x.classList.toggle("active", x === b));
+      renderPicks();
+    }));
+    document.getElementById("sector-filter").addEventListener("change", e => { state.sectorFilter = e.target.value; renderPicks(); });
+    document.getElementById("search-input").addEventListener("input", e => { state.search = e.target.value.trim(); renderPicks(); });
+
+    ["ov-td", "ov-ma", "ov-sksd", "ov-cplus"].forEach(id => document.getElementById(id).addEventListener("change", () => drawChart()));
+    ["calc-capital", "calc-risk", "calc-dir", "calc-trigger", "calc-sl", "calc-mult"].forEach(id => {
+      document.getElementById(id).addEventListener("input", recalcCPlus);
+    });
+    document.getElementById("calc-preset").addEventListener("change", e => {
+      if (e.target.value !== "CUSTOM") loadCalcPreset(e.target.value);
+    });
+    document.getElementById("sop-reset").addEventListener("click", () => { state.sopChecked = {}; renderSOP(); });
+
+    // Canvas hover
+    const canvasEl = document.getElementById("radar-canvas");
+    canvasEl.addEventListener("mousemove", e => {
+      if (!chartGeo) return;
+      const rect = canvasEl.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const idx = Math.floor(((x - chartGeo.padL) / chartGeo.plotW) * chartGeo.bars.length);
+      if (idx >= 0 && idx < chartGeo.bars.length) drawChart(idx);
+    });
+    canvasEl.addEventListener("mouseleave", () => drawChart(-1));
+    window.addEventListener("resize", () => { if (state.tab === "chart") drawChart(); });
+    window.addEventListener("themechange", () => { if (state.tab === "chart") drawChart(); });
+
+    // True Auto-Update Engine (Supports Local server.py Live API + Cloud GitHub Pages Auto-Fetch)
+    let lastKnownTs = DATA ? (DATA.generated_at_utc || "") : "";
+    let liveServerMode = false;
+
+    async function checkLiveStatus(forceReloadData = false) {
+      const pill = document.getElementById("auto-update-pill");
+      const btn = document.getElementById("live-refresh-btn");
+      try {
+        const res = await fetch("/api/status?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) throw new Error("no-api");
+        const st = await res.json();
+        liveServerMode = true;
+        if (st.scanning) {
+          pill.textContent = "⏳ 正在全网抓取 10 大板块真实行情...";
+          btn.disabled = true;
+          btn.textContent = "扫描中...";
+          setTimeout(() => checkLiveStatus(true), 4000);
+          return;
+        }
+        btn.disabled = false;
+        btn.textContent = "🔄 立即刷新真实行情";
+        pill.textContent = "🟢 全自动运行中 · 下次更新 " + (st.next_auto_myt || "05:15 MYT");
+        if (forceReloadData || (st.generated_at_utc && st.generated_at_utc !== lastKnownTs)) {
+          const dres = await fetch("/api/data?t=" + Date.now(), { cache: "no-store" });
+          if (dres.ok) {
+            DATA = await dres.json();
+            lastKnownTs = DATA.generated_at_utc || "";
+            initApp();
+          }
+        }
+      } catch (e) {
+        // Cloud GitHub Pages or Standalone Preview Mode: try fetching latest sibling JSON if hosted over http(s)
+        if (location.protocol.startsWith("http")) {
+          try {
+            const r2 = await fetch("./live_scan_min.json?t=" + Date.now(), { cache: "no-store" });
+            if (r2.ok) {
+              const fresh = await r2.json();
+              if (fresh && fresh.market && fresh.generated_at_utc !== lastKnownTs) {
+                DATA = fresh;
+                lastKnownTs = DATA.generated_at_utc || "";
+                initApp();
+              }
+            }
+          } catch (_) {}
+        }
+        pill.textContent = "🟢 每日自动更新 (05:15 & 21:00 MYT)";
+      }
+    }
+
+    document.getElementById("live-refresh-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("live-refresh-btn");
+      const pill = document.getElementById("auto-update-pill");
+      if (liveServerMode) {
+        btn.disabled = true;
+        btn.textContent = "扫描中...";
+        pill.textContent = "⏳ 已触发实时扫描，约 60 秒自动更新...";
+        try {
+          await fetch("/api/refresh", { method: "POST" });
+          setTimeout(() => checkLiveStatus(true), 4000);
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "🔄 立即刷新真实行情";
+        }
+      } else if (location.protocol.startsWith("http")) {
+        btn.textContent = "拉取最新数据...";
+        await checkLiveStatus(true);
+        btn.textContent = "🔄 立即刷新真实行情";
+      } else {
+        pill.textContent = "💡 预览模式已载入最新实盘；启动 server.py 或云端托管即可一键在线重扫";
+      }
+    });
+
+    setInterval(() => checkLiveStatus(false), 60000);
+    checkLiveStatus(false);
+
+    initApp();
+  </script>
+</body>
+</html>

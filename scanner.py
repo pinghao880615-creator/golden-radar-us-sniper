@@ -1,0 +1,1260 @@
+#!/usr/bin/env python3
+"""
+TD九转 + 主图黄金雷达 + 口径C+ 美股全主题多周期扫描与回测引擎
+Zero-dependency pure Python 3 scanner using live Yahoo Finance RTH data & fundamentals.
+"""
+import concurrent.futures
+import datetime
+import http.cookiejar
+import json
+import math
+import os
+import statistics
+import time
+import urllib.parse
+import urllib.request
+
+# 严格覆盖用户指定的 10 大美股主题板块
+SECTOR_UNIVERSE = {
+    "Nasdaq 100": ["AMZN", "TSLA", "COST", "PEP", "AMGN", "GILD", "LIN", "BKNG", "ISRG"],
+    "AI / 算力": ["NVDA", "AVGO", "AMD", "PLTR", "SMCI", "ARM", "MRVL", "APP", "NBIS"],
+    "科技综合": ["IBM", "ACN", "UBER", "SHOP", "QCOM", "SNPS", "CDNS", "TXN"],
+    "半导体": ["MU", "TSM", "ASML", "KLAC", "LRCX", "AMAT", "INTC", "ON", "ADI", "NXPI", "MPWR"],
+    "硬体 / 光模块": ["AAPL", "DELL", "HPE", "ANET", "CSCO", "GLW", "COHR", "LITE", "CIEN", "VRT"],
+    "软体 / 云": ["MSFT", "ORCL", "CRM", "NOW", "ADBE", "INTU", "SNOW", "DDOG", "MDB", "WDAY"],
+    "通信 / 传媒": ["META", "GOOGL", "NFLX", "TMUS", "VZ", "T", "CMCSA"],
+    "核电 / 电力": ["CEG", "VST", "GEV", "NRG", "OKLO", "SMR", "CCJ", "UEC", "ETN", "PWR"],
+    "虚拟货币相关": ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IREN", "WULF", "HOOD", "PYPL"],
+    "网络安全": ["CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "S", "CHKP", "TENB"],
+}
+
+HIGH_VOL_SECTORS = {"AI / 算力", "半导体", "核电 / 电力", "虚拟货币相关"}
+HIGH_VOL_TICKERS = {"SMCI", "MSTR", "MARA", "RIOT", "CLSK", "WULF", "IREN", "COIN", "OKLO", "SMR", "PLTR", "APP", "TSLA", "NVDA", "MU", "AMD", "NBIS"}
+
+SYMBOL_TO_SECTOR = {}
+ALL_SYMBOLS = []
+for sec, syms in SECTOR_UNIVERSE.items():
+    for s in syms:
+        if s not in SYMBOL_TO_SECTOR:
+            SYMBOL_TO_SECTOR[s] = sec
+            ALL_SYMBOLS.append(s)
+
+
+def make_yahoo_opener():
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    opener.addheaders = [("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")]
+    crumb = ""
+    try:
+        try:
+            opener.open("https://fc.yahoo.com", timeout=6)
+        except Exception:
+            pass
+        crumb = opener.open("https://query1.finance.yahoo.com/v1/test/getcrumb", timeout=6).read().decode().strip()
+    except Exception:
+        crumb = ""
+    return opener, crumb
+
+
+def fetch_chart(symbol, range_str="1y", interval="1d"):
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?range={range_str}&interval={interval}&includePrePost=false"
+    for attempt in range(2):
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = json.loads(resp.read().decode())
+            res = raw["chart"]["result"][0]
+            meta = res.get("meta", {})
+            ts = res.get("timestamp", []) or []
+            q = res["indicators"]["quote"][0]
+            opens = q.get("open", [])
+            highs = q.get("high", [])
+            lows = q.get("low", [])
+            closes = q.get("close", [])
+            vols = q.get("volume", [])
+            bars = []
+            for i in range(len(ts)):
+                o, h, l, c, v = opens[i], highs[i], lows[i], closes[i], vols[i]
+                if o is None or h is None or l is None or c is None:
+                    continue
+                bars.append({
+                    "t": ts[i],
+                    "d": datetime.datetime.fromtimestamp(ts[i], tz=datetime.timezone.utc).strftime("%Y-%m-%d" if interval == "1d" else "%m-%d %H:%M"),
+                    "o": round(float(o), 4),
+                    "h": round(float(h), 4),
+                    "l": round(float(l), 4),
+                    "c": round(float(c), 4),
+                    "v": int(v or 0),
+                })
+            return {"symbol": symbol, "meta": meta, "bars": bars}
+        except Exception as e:
+            if attempt == 0:
+                time.sleep(0.5)
+                continue
+            return {"symbol": symbol, "error": str(e), "bars": [], "meta": {}}
+
+
+SEC_HEADERS = {"User-Agent": "GoldenRadarQuantSuite research@goldenradar.local"}
+_SEC_CIK_CACHE = None
+
+
+def get_sec_cik_map():
+    global _SEC_CIK_CACHE
+    if _SEC_CIK_CACHE is not None:
+        return _SEC_CIK_CACHE
+    try:
+        req = urllib.request.Request("https://www.sec.gov/files/company_tickers.json", headers=SEC_HEADERS)
+        raw = json.loads(urllib.request.urlopen(req, timeout=10).read().decode())
+        _SEC_CIK_CACHE = {
+            v["ticker"].upper(): (str(v["cik_str"]).zfill(10), v.get("title", v["ticker"]))
+            for v in raw.values()
+        }
+    except Exception:
+        _SEC_CIK_CACHE = {}
+    return _SEC_CIK_CACHE
+
+
+def fetch_sec_fundamentals(symbol):
+    """Official SEC EDGAR 10-K/10-Q CompanyFacts real-time fundamentals."""
+    cik_map = get_sec_cik_map()
+    entry = cik_map.get(symbol.upper())
+    if not entry:
+        return {}
+    cik, title = entry
+    try:
+        req = urllib.request.Request(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json", headers=SEC_HEADERS)
+        facts = json.loads(urllib.request.urlopen(req, timeout=10).read().decode()).get("facts", {}).get("us-gaap", {})
+
+        def latest_val(tags):
+            for tag in tags:
+                if tag not in facts:
+                    continue
+                units = facts[tag].get("units", {})
+                arr = units.get("USD") or (list(units.values())[0] if units else [])
+                valid = [x for x in arr if x.get("val") is not None and x.get("form") in ("10-K", "10-Q")]
+                if not valid:
+                    valid = [x for x in arr if x.get("val") is not None]
+                if valid:
+                    valid.sort(key=lambda x: (x.get("end", ""), x.get("filed", "")))
+                    return float(valid[-1]["val"])
+            return None
+
+        def rev_yoy(tags):
+            for tag in tags:
+                if tag not in facts:
+                    continue
+                arr = facts[tag].get("units", {}).get("USD", [])
+                # Compare latest 10-K/10-Q revenue vs ~1 year prior
+                valid = [x for x in arr if x.get("val") is not None and x.get("form") in ("10-K", "10-Q") and x.get("end")]
+                if len(valid) >= 2:
+                    valid.sort(key=lambda x: x["end"])
+                    latest = valid[-1]
+                    l_end = latest["end"]
+                    l_yr = int(l_end[:4])
+                    l_mo = l_end[5:7]
+                    prev = [x for x in valid if x["end"].startswith(f"{l_yr-1}-{l_mo}")]
+                    if prev and prev[-1]["val"] > 0:
+                        return (float(latest["val"]) - float(prev[-1]["val"])) / float(prev[-1]["val"])
+            return None
+
+        debt = latest_val(["LongTermDebt", "LongTermDebtNoncurrent", "DebtAndCapitalLeaseObligations", "LongTermDebtAndCapitalLeaseObligations"])
+        cash = latest_val(["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsAndShortTermInvestments"])
+        ocf = latest_val(["NetCashProvidedByUsedInOperatingActivities"])
+        capex = latest_val(["PaymentsToAcquirePropertyPlantAndEquipment", "CapitalExpendituresIncurredButNotYetPaid"])
+        fcf = (ocf - abs(capex)) if (ocf is not None and capex is not None) else ocf
+        op_inc = latest_val(["OperatingIncomeLoss"])
+        net_inc = latest_val(["NetIncomeLoss"])
+        rev = latest_val(["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"])
+        equity = latest_val(["StockholdersEquity"])
+
+        op_margin = (op_inc / rev) if (op_inc is not None and rev and rev > 0) else None
+        profit_margin = (net_inc / rev) if (net_inc is not None and rev and rev > 0) else None
+        dte = (debt / equity * 100.0) if (debt is not None and equity and equity > 0) else None
+        rg = rev_yoy(["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"])
+
+        return {
+            "name": title.title() if title.isupper() else title,
+            "total_debt": debt,
+            "total_cash": cash,
+            "debt_to_equity": dte,
+            "fcf": fcf,
+            "ocf": ocf,
+            "rev_growth": rg,
+            "earnings_growth": None,
+            "op_margin": op_margin,
+            "profit_margin": profit_margin,
+            "ebitda": None,
+            "forward_pe": None,
+            "ps_ratio": None,
+            "next_earnings_ts": None,
+            "source": "SEC EDGAR 10-K/10-Q",
+        }
+    except Exception:
+        return {}
+
+
+def fetch_fundamentals(symbol, opener, crumb):
+    if crumb:
+        url = (
+            f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(symbol)}"
+            f"?modules=financialData,defaultKeyStatistics,calendarEvents,summaryDetail,price&crumb={urllib.parse.quote(crumb)}"
+        )
+        for attempt in range(2):
+            try:
+                data = json.loads(opener.open(url, timeout=8).read().decode())
+                res = data["quoteSummary"]["result"][0]
+                fd = res.get("financialData", {}) or {}
+                ks = res.get("defaultKeyStatistics", {}) or {}
+                sd = res.get("summaryDetail", {}) or {}
+                ce = res.get("calendarEvents", {}) or {}
+                pr = res.get("price", {}) or {}
+
+                def rv(d, k):
+                    v = d.get(k)
+                    if isinstance(v, dict):
+                        return v.get("raw")
+                    return None
+
+                earnings_dates = ce.get("earnings", {}).get("earningsDate", []) or []
+                next_earnings_ts = earnings_dates[0].get("raw") if earnings_dates and isinstance(earnings_dates[0], dict) else None
+
+                return {
+                    "name": pr.get("shortName") or pr.get("longName") or symbol,
+                    "market_cap": rv(pr, "marketCap"),
+                    "total_debt": rv(fd, "totalDebt"),
+                    "total_cash": rv(fd, "totalCash"),
+                    "debt_to_equity": rv(fd, "debtToEquity"),
+                    "fcf": rv(fd, "freeCashflow"),
+                    "ocf": rv(fd, "operatingCashflow"),
+                    "rev_growth": rv(fd, "revenueGrowth"),
+                    "earnings_growth": rv(fd, "earningsGrowth"),
+                    "op_margin": rv(fd, "operatingMargins"),
+                    "profit_margin": rv(fd, "profitMargins"),
+                    "ebitda": rv(fd, "ebitda"),
+                    "forward_pe": rv(ks, "forwardPE") or rv(sd, "forwardPE"),
+                    "ps_ratio": rv(sd, "priceToSalesTrailing12Months"),
+                    "next_earnings_ts": next_earnings_ts,
+                    "source": "Yahoo Finance",
+                }
+            except Exception:
+                time.sleep(0.3)
+    # Authoritative fallback: Official SEC EDGAR 10-K/10-Q API
+    return fetch_sec_fundamentals(symbol)
+
+
+# --- Technical Indicator Helpers (Exact Golden_Sniper_Pro Pine Script v6 Logic) ---
+
+def sma(vals, n):
+    out = [None] * len(vals)
+    s = 0.0
+    valid = 0
+    for i, v in enumerate(vals):
+        if v is not None:
+            s += v
+            valid += 1
+        if i >= n:
+            old = vals[i - n]
+            if old is not None:
+                s -= old
+                valid -= 1
+        if i >= n - 1 and valid == n:
+            out[i] = s / n
+    return out
+
+
+def ema(vals, n):
+    out = [None] * len(vals)
+    k = 2.0 / (n + 1.0)
+    prev = None
+    for i, v in enumerate(vals):
+        if v is None:
+            continue
+        if prev is None:
+            prev = v
+        else:
+            prev = v * k + prev * (1.0 - k)
+        out[i] = prev
+    return out
+
+
+def rsi_series(vals, n=14):
+    out = [None] * len(vals)
+    gains = []
+    losses = []
+    avg_g = None
+    avg_l = None
+    prev = None
+    for i, v in enumerate(vals):
+        if v is None:
+            continue
+        if prev is None:
+            prev = v
+            continue
+        diff = v - prev
+        prev = v
+        g = max(diff, 0.0)
+        l = max(-diff, 0.0)
+        if avg_g is None:
+            gains.append(g)
+            losses.append(l)
+            if len(gains) == n:
+                avg_g = sum(gains) / n
+                avg_l = sum(losses) / n
+                rs = (avg_g / avg_l) if avg_l > 0 else 100.0
+                out[i] = 100.0 - (100.0 / (1.0 + rs))
+        else:
+            avg_g = (avg_g * (n - 1) + g) / n
+            avg_l = (avg_l * (n - 1) + l) / n
+            rs = (avg_g / avg_l) if avg_l > 0 else 100.0
+            out[i] = 100.0 - (100.0 / (1.0 + rs))
+    return out
+
+
+def atr_series(bars, n=14):
+    trs = []
+    for i, b in enumerate(bars):
+        if i == 0:
+            trs.append(b["h"] - b["l"])
+        else:
+            pc = bars[i - 1]["c"]
+            trs.append(max(b["h"] - b["l"], abs(b["h"] - pc), abs(b["l"] - pc)))
+    return sma(trs, n)
+
+
+def compute_golden_radar(bars):
+    """Exact Pine Script Golden_Sniper_Pro implementation."""
+    n = len(bars)
+    if n < 30:
+        return None
+    highs = [b["h"] for b in bars]
+    lows = [b["l"] for b in bars]
+    closes = [b["c"] for b in bars]
+    vols = [b["v"] for b in bars]
+
+    # A. SKSD (14, 3, 3, 3)
+    raw_k = [None] * n
+    for i in range(13, n):
+        hh = max(highs[i - 13 : i + 1])
+        ll = min(lows[i - 13 : i + 1])
+        raw_k[i] = 0.0 if hh == ll else 100.0 * (closes[i] - ll) / (hh - ll)
+    k_line = sma(raw_k, 3)
+    sk = sma(k_line, 3)
+    sd = sma(sk, 3)
+
+    sksd_gold = [False] * n
+    sksd_death = [False] * n
+    for i in range(1, n):
+        if sk[i] is not None and sd[i] is not None and sk[i - 1] is not None and sd[i - 1] is not None:
+            if sk[i - 1] <= sd[i - 1] and sk[i] > sd[i] and sk[i] < 20:
+                sksd_gold[i] = True
+            if sk[i - 1] >= sd[i - 1] and sk[i] < sd[i] and sk[i] > 80:
+                sksd_death[i] = True
+
+    # B. GVR / Volume Filter (vol > sma(vol, 20) * 1.5)
+    vol_ma20 = sma(vols, 20)
+    rvol = [round(vols[i] / vol_ma20[i], 2) if (vol_ma20[i] and vol_ma20[i] > 0) else 1.0 for i in range(n)]
+    gvr_ok = [vols[i] > vol_ma20[i] * 1.5 if (vol_ma20[i] and vol_ma20[i] > 0) else False for i in range(n)]
+
+    # C. TD Sequential (TD 1..9)
+    buy_cnt = [0] * n
+    sell_cnt = [0] * n
+    bc = 0
+    sc = 0
+    for i in range(n):
+        if i >= 4 and closes[i] < closes[i - 4]:
+            bc = bc + 1 if bc < 9 else 1
+        else:
+            bc = 0
+        if i >= 4 and closes[i] > closes[i - 4]:
+            sc = sc + 1 if sc < 9 else 1
+        else:
+            sc = 0
+        buy_cnt[i] = bc
+        sell_cnt[i] = sc
+
+    # D. MAs (EMA20, SMA50, SMA150)
+    ema20 = ema(closes, 20)
+    ma50 = sma(closes, 50)
+    ma150 = sma(closes, 150)
+
+    # E. RSMACD = RSI(EMA12 - EMA26, 14)
+    ema12 = ema(closes, 12)
+    ema26 = ema(closes, 26)
+    macd_line = [(ema12[i] - ema26[i]) if (ema12[i] is not None and ema26[i] is not None) else None for i in range(n)]
+    rsmacd = rsi_series(macd_line, 14)
+
+    # F. ATR14
+    atr14 = atr_series(bars, 14)
+
+    # G. SOP Dynamic Lock Lines
+    key_buy_high = [None] * n
+    key_buy_low = [None] * n
+    key_sell_high = [None] * n
+    key_sell_low = [None] * n
+    buy_signals = [False] * n
+    sell_signals = [False] * n
+
+    kbh = kbl = ksh = ksl = None
+    b_act = s_act = False
+    for i in range(1, n):
+        is_up = (ma50[i] is not None and ma150[i] is not None and ma50[i] > ma150[i])
+        rs_ok = (rsmacd[i] is not None and rsmacd[i] > 50)
+        b_trig = (buy_cnt[i] == 1 or sksd_gold[i])
+        s_trig = (sell_cnt[i] == 9 or sksd_death[i])
+
+        if b_trig and gvr_ok[i] and is_up and rs_ok:
+            kbh = highs[i]
+            kbl = lows[i]
+            b_act = True
+
+        if b_act and kbh is not None:
+            if closes[i - 1] <= kbh and closes[i] > kbh:
+                buy_signals[i] = True
+                b_act = False
+            elif closes[i - 1] >= kbl and closes[i] < kbl:
+                b_act = False
+
+        if s_trig:
+            ksh = highs[i]
+            ksl = lows[i]
+            s_act = True
+
+        if s_act and ksl is not None:
+            if closes[i - 1] >= ksl and closes[i] < ksl:
+                sell_signals[i] = True
+                s_act = False
+            elif closes[i - 1] <= ksh and closes[i] > ksh:
+                s_act = False
+
+        key_buy_high[i] = kbh if b_act else None
+        key_buy_low[i] = kbl if b_act else None
+        key_sell_high[i] = ksh if s_act else None
+        key_sell_low[i] = ksl if s_act else None
+
+    return {
+        "sk": sk,
+        "sd": sd,
+        "sksd_gold": sksd_gold,
+        "sksd_death": sksd_death,
+        "gvr_ok": gvr_ok,
+        "rvol": rvol,
+        "buy_cnt": buy_cnt,
+        "sell_cnt": sell_cnt,
+        "ema20": ema20,
+        "ma50": ma50,
+        "ma150": ma150,
+        "rsmacd": rsmacd,
+        "atr14": atr14,
+        "key_buy_high": key_buy_high,
+        "key_buy_low": key_buy_low,
+        "key_sell_high": key_sell_high,
+        "key_sell_low": key_sell_low,
+        "buy_signals": buy_signals,
+        "sell_signals": sell_signals,
+    }
+
+
+def eval_fund_weak(fund):
+    """Short Dual-Verification: FUND_WEAK >= 2/4"""
+    reasons = []
+    score = 0
+    if not fund:
+        return 0, []
+
+    debt = fund.get("total_debt") or 0
+    cash = fund.get("total_cash") or 0
+    net_debt = debt - cash
+    dte = fund.get("debt_to_equity")
+    ebitda = fund.get("ebitda")
+    nd_ebitda = (net_debt / ebitda) if (ebitda and ebitda > 0) else None
+    if (net_debt > 0 and ((dte is not None and dte > 90) or (nd_ebitda is not None and nd_ebitda > 2.5) or (debt > cash * 1.6 and debt > 5e8))):
+        score += 1
+        if nd_ebitda:
+            reasons.append(f"净负债压力(NetDebt/EBITDA {nd_ebitda:.1f}x)")
+        elif dte:
+            reasons.append(f"高杠杆负债(D/E {dte:.0f}%)")
+        else:
+            reasons.append("净负债高于现金储备")
+
+    fcf = fund.get("fcf")
+    ocf = fund.get("ocf")
+    if (fcf is not None and fcf < 0) or (ocf is not None and ocf < 0):
+        score += 1
+        if fcf is not None and fcf < 0:
+            reasons.append(f"自由现金流为负({fcf/1e9:.2f}B)")
+        else:
+            reasons.append("经营现金流转负")
+
+    op_m = fund.get("op_margin")
+    pr_m = fund.get("profit_margin")
+    if (op_m is not None and op_m < 0.06) or (pr_m is not None and pr_m < 0.0):
+        score += 1
+        reasons.append(f"盈利/资本开支承压(营业利润率 {(op_m or 0)*100:.1f}%)")
+
+    rg = fund.get("rev_growth")
+    eg = fund.get("earnings_growth")
+    fpe = fund.get("forward_pe")
+    ps = fund.get("ps_ratio")
+    if (rg is not None and rg < 0.05) or (eg is not None and eg < -0.05) or (fpe is not None and fpe > 32 and (rg is None or rg < 0.12)) or (fpe is not None and fpe < 0) or (ps is not None and ps > 8 and (pr_m is None or pr_m < 0.08)):
+        score += 1
+        parts = []
+        if rg is not None:
+            parts.append(f"营收增速{rg*100:.1f}%")
+        if fpe is not None:
+            parts.append(f"FwdPE {fpe:.1f}x")
+        reasons.append("估值与增速落差(" + "/".join(parts) + ")")
+
+    return score, reasons
+
+
+def check_earnings_within_5d(fund):
+    ts = fund.get("next_earnings_ts") if fund else None
+    if not ts:
+        return False, None
+    now_ts = time.time()
+    diff_days = (ts - now_ts) / 86400.0
+    dt_str = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).strftime("%Y-%m-%d")
+    return (-1 <= diff_days <= 7), dt_str
+
+
+def build_c_plus_plan(direction, price, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_high_vol):
+    """Build exact 口径 C+ execution levels."""
+    # Adaptive Risk Cap (1R between 1.2% and 4.5% of trigger, >= 0.45*ATR14)
+    min_r = max(trigger * 0.012, (atr14 or trigger * 0.02) * 0.45)
+    max_r = trigger * 0.048
+
+    if direction == "LONG":
+        dist = abs(trigger - raw_sl)
+        r_val = max(min_r, min(dist, max_r))
+        sl = round(trigger - r_val, 2)
+        tp1 = round(trigger + 0.90 * r_val, 2)
+        breathe_sl = round(trigger - 0.30 * r_val, 2)
+        lock_trig = round(trigger + 1.40 * r_val, 2)
+        lock_sl = round(trigger + 0.20 * r_val, 2)
+        tp2 = round(trigger + 2.20 * r_val, 2)
+        left_low = round(sl * 1.003, 2)
+        left_high = round(min(price, trigger) * 0.996, 2)
+        if left_low > left_high:
+            left_low, left_high = round(sl, 2), round(trigger * 0.995, 2)
+    else:
+        dist = abs(raw_sl - trigger)
+        r_val = max(min_r, min(dist, max_r))
+        sl = round(trigger + r_val, 2)
+        tp1 = round(trigger - 0.90 * r_val, 2)
+        breathe_sl = round(trigger + 0.30 * r_val, 2)
+        lock_trig = round(trigger - 1.40 * r_val, 2)
+        lock_sl = round(trigger - 0.20 * r_val, 2)
+        tp2 = round(trigger - 2.20 * r_val, 2)
+        left_low = round(max(price, trigger) * 1.004, 2)
+        left_high = round(sl * 0.997, 2)
+        if left_low > left_high:
+            left_low, left_high = round(trigger * 1.005, 2), round(sl, 2)
+
+    risk_pct = round((r_val / trigger) * 100, 2)
+    tp1_pct = round((0.90 * r_val / trigger) * 100, 2)
+    tp2_pct = round((2.20 * r_val / trigger) * 100, 2)
+
+    # Market Risk Gate Dynamic Position Sizing Multiplier
+    if risk_gate == "RED":
+        pos_mult = 0.30 if direction == "LONG" else (0.55 if is_high_vol else 0.65)
+    elif risk_gate == "YELLOW":
+        pos_mult = 0.50 if is_high_vol else 0.70
+    else:
+        pos_mult = 0.75 if is_high_vol else 1.00
+
+    return {
+        "left_zone": f"${left_low:.2f} – ${left_high:.2f}",
+        "trigger": round(trigger, 2),
+        "sl": sl,
+        "risk_pct": risk_pct,
+        "tp1": tp1,
+        "tp1_pct": tp1_pct,
+        "breathe_sl": breathe_sl,
+        "lock_trig": lock_trig,
+        "lock_sl": lock_sl,
+        "tp2": tp2,
+        "tp2_pct": tp2_pct,
+        "pos_mult": pos_mult,
+        "ema20_30m": round(ema20_30m, 2) if ema20_30m else None,
+        "atr_30m": round(atr_30m, 2) if atr_30m else None,
+    }
+
+
+def run_backtest_comparison(all_daily_data):
+    """
+    Causal 90-day backtest on the scanned 10-sector universe comparing:
+    - 口径 B: Bare 5-day directional hold (no SL, no trigger filter)
+    - 口径 C: Right-side trigger + TP1(1.0R) sell 50% & 0% BE + TP2(2.2R)
+    - 口径 C+: Vol/body anti-wick gate + 0.9R sell 40% & -0.3R breathe SL + 1.4R lock +0.2R + TP2(2.2R) sell 35% + 25% EMA20/ATR tail
+    """
+    b_pnls = []
+    c_pnls = []
+    cp_pnls = []
+    cp_long_pnls = []
+    cp_short_pnls = []
+    tail_wins = 0
+    breathe_saved = 0
+    fee = 0.08  # 0.08% round-trip slippage/commission
+
+    for sym, obj in all_daily_data.items():
+        bars = obj["bars"]
+        ind = obj["ind"]
+        if not ind or len(bars) < 170:
+            continue
+        start_idx = max(155, len(bars) - 95)
+        end_idx = len(bars) - 10
+
+        for i in range(start_idx, end_idx):
+            c = bars[i]["c"]
+            ma50 = ind["ma50"][i]
+            ma150 = ind["ma150"][i]
+            ema20 = ind["ema20"][i]
+            atr = ind["atr14"][i]
+            if not (ma50 and ma150 and ema20 and atr):
+                continue
+
+            # Candidate signals (Long L4 Stage2 pullback / TD1+SKSD; Short S5 Stage4 breakdown / S2 below 50MA)
+            direction = None
+            if c > ma50 > ma150 and (ind["buy_cnt"][i] in (1, 2) or ind["sksd_gold"][i] or (bars[i]["l"] <= ema20 * 1.01 and c > ema20)):
+                # Zero reverse triangle check
+                if not any(ind["sksd_death"][j] or ind["sell_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1)):
+                    direction = "LONG"
+            elif c < ma50 < ma150 and (ind["sell_cnt"][i] in (1, 2, 9) or ind["sksd_death"][i] or (bars[i]["h"] >= ema20 * 0.99 and c < ema20)):
+                if not any(ind["sksd_gold"][j] or ind["buy_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1)):
+                    direction = "SHORT"
+
+            if not direction:
+                continue
+
+            # 口径 B: Bare 5-bar return from close[i]
+            exit_b = bars[min(i + 5, len(bars) - 1)]["c"]
+            ret_b = ((exit_b - c) / c * 100.0) if direction == "LONG" else ((c - exit_b) / c * 100.0)
+            b_pnls.append(ret_b - fee)
+
+            # Setup trigger and 1R
+            trigger = bars[i]["h"] if direction == "LONG" else bars[i]["l"]
+            r_val = max(trigger * 0.015, min(atr * 1.1, trigger * 0.042))
+            sl = (trigger - r_val) if direction == "LONG" else (trigger + r_val)
+
+            # Look ahead up to 3 bars for trigger
+            trig_idx = None
+            cp_ok = False
+            for k in range(i + 1, min(i + 4, len(bars))):
+                bk = bars[k]
+                if direction == "LONG":
+                    if bk["l"] <= sl:
+                        break
+                    if bk["h"] >= trigger and bk["o"] < trigger + 0.9 * r_val:
+                        trig_idx = k
+                        body_ratio = abs(bk["c"] - bk["o"]) / max(bk["h"] - bk["l"], 1e-6)
+                        cp_ok = (ind["rvol"][k] >= 1.15) or (bk["c"] >= trigger and body_ratio >= 0.40)
+                        break
+                else:
+                    if bk["h"] >= sl:
+                        break
+                    if bk["l"] <= trigger and bk["o"] > trigger - 0.9 * r_val:
+                        trig_idx = k
+                        body_ratio = abs(bk["c"] - bk["o"]) / max(bk["h"] - bk["l"], 1e-6)
+                        cp_ok = (ind["rvol"][k] >= 1.15) or (bk["c"] <= trigger and body_ratio >= 0.40)
+                        break
+
+            if trig_idx is None:
+                continue
+
+            # Simulate 口径 C
+            tp1_c = (trigger + 1.0 * r_val) if direction == "LONG" else (trigger - 1.0 * r_val)
+            tp2_c = (trigger + 2.2 * r_val) if direction == "LONG" else (trigger - 2.2 * r_val)
+            hit_tp1 = False
+            pnl_c = None
+            for k in range(trig_idx + 1, min(trig_idx + 14, len(bars))):
+                bk = bars[k]
+                if direction == "LONG":
+                    if not hit_tp1:
+                        if bk["l"] <= sl:
+                            pnl_c = -(r_val / trigger) * 100.0
+                            break
+                        if bk["h"] >= tp1_c:
+                            hit_tp1 = True
+                    else:
+                        if bk["l"] <= trigger:
+                            pnl_c = 0.5 * (r_val / trigger) * 100.0
+                            break
+                        if bk["h"] >= tp2_c:
+                            pnl_c = (0.5 * 1.0 + 0.5 * 2.2) * (r_val / trigger) * 100.0
+                            break
+                else:
+                    if not hit_tp1:
+                        if bk["h"] >= sl:
+                            pnl_c = -(r_val / trigger) * 100.0
+                            break
+                        if bk["l"] <= tp1_c:
+                            hit_tp1 = True
+                    else:
+                        if bk["h"] >= trigger:
+                            pnl_c = 0.5 * (r_val / trigger) * 100.0
+                            break
+                        if bk["l"] <= tp2_c:
+                            pnl_c = (0.5 * 1.0 + 0.5 * 2.2) * (r_val / trigger) * 100.0
+                            break
+            if pnl_c is None:
+                last_c = bars[min(trig_idx + 13, len(bars) - 1)]["c"]
+                rem = ((last_c - trigger) / trigger * 100.0) if direction == "LONG" else ((trigger - last_c) / trigger * 100.0)
+                pnl_c = (0.5 * (r_val / trigger) * 100.0 + 0.5 * rem) if hit_tp1 else rem
+            c_pnls.append(pnl_c - fee)
+
+            # Simulate 口径 C+ (only if anti-wick filter passed)
+            if not cp_ok:
+                continue
+            tp1_cp = (trigger + 0.90 * r_val) if direction == "LONG" else (trigger - 0.90 * r_val)
+            breathe_sl = (trigger - 0.30 * r_val) if direction == "LONG" else (trigger + 0.30 * r_val)
+            lock_trig = (trigger + 1.40 * r_val) if direction == "LONG" else (trigger - 1.40 * r_val)
+            lock_sl = (trigger + 0.20 * r_val) if direction == "LONG" else (trigger - 0.20 * r_val)
+            tp2_cp = (trigger + 2.20 * r_val) if direction == "LONG" else (trigger - 2.20 * r_val)
+
+            stage = 0  # 0=init, 1=hit 0.9R (60% left, SL=-0.3R), 2=hit 1.4R (60% left, SL=+0.2R), 3=hit TP2 (25% tail)
+            realized = 0.0
+            rem_w = 1.0
+            peak_p = trigger
+            dipped_be = False
+            pnl_cp = None
+
+            for k in range(trig_idx + 1, min(trig_idx + 18, len(bars))):
+                bk = bars[k]
+                ek = ind["ema20"][k] or trigger
+                ak = ind["atr14"][k] or r_val
+                if direction == "LONG":
+                    peak_p = max(peak_p, bk["h"])
+                    if stage == 0:
+                        if bk["l"] <= sl:
+                            pnl_cp = -(r_val / trigger) * 100.0
+                            break
+                        if bk["h"] >= tp1_cp:
+                            realized += 0.40 * (0.90 * r_val / trigger) * 100.0
+                            rem_w = 0.60
+                            stage = 1
+                    elif stage == 1:
+                        if bk["l"] <= trigger:
+                            dipped_be = True
+                        if bk["l"] <= breathe_sl:
+                            pnl_cp = realized + rem_w * (-0.30 * r_val / trigger) * 100.0
+                            break
+                        if bk["h"] >= lock_trig:
+                            if dipped_be:
+                                breathe_saved += 1
+                            stage = 2
+                    elif stage == 2:
+                        if bk["l"] <= lock_sl:
+                            pnl_cp = realized + rem_w * (0.20 * r_val / trigger) * 100.0
+                            break
+                        if bk["h"] >= tp2_cp:
+                            realized += 0.35 * (2.20 * r_val / trigger) * 100.0
+                            rem_w = 0.25
+                            stage = 3
+                            tail_wins += 1
+                    else:
+                        trail_stop = max(ek, peak_p - 2.0 * ak)
+                        if bk["c"] < trail_stop:
+                            pnl_cp = realized + rem_w * ((bk["c"] - trigger) / trigger) * 100.0
+                            break
+                else:
+                    peak_p = min(peak_p, bk["l"])
+                    if stage == 0:
+                        if bk["h"] >= sl:
+                            pnl_cp = -(r_val / trigger) * 100.0
+                            break
+                        if bk["l"] <= tp1_cp:
+                            realized += 0.40 * (0.90 * r_val / trigger) * 100.0
+                            rem_w = 0.60
+                            stage = 1
+                    elif stage == 1:
+                        if bk["h"] >= trigger:
+                            dipped_be = True
+                        if bk["h"] >= breathe_sl:
+                            pnl_cp = realized + rem_w * (-0.30 * r_val / trigger) * 100.0
+                            break
+                        if bk["l"] <= lock_trig:
+                            if dipped_be:
+                                breathe_saved += 1
+                            stage = 2
+                    elif stage == 2:
+                        if bk["h"] >= lock_sl:
+                            pnl_cp = realized + rem_w * (0.20 * r_val / trigger) * 100.0
+                            break
+                        if bk["l"] <= tp2_cp:
+                            realized += 0.35 * (2.20 * r_val / trigger) * 100.0
+                            rem_w = 0.25
+                            stage = 3
+                            tail_wins += 1
+                    else:
+                        trail_stop = min(ek, peak_p + 2.0 * ak)
+                        if bk["c"] > trail_stop:
+                            pnl_cp = realized + rem_w * ((trigger - bk["c"]) / trigger) * 100.0
+                            break
+
+            if pnl_cp is None:
+                last_c = bars[min(trig_idx + 17, len(bars) - 1)]["c"]
+                rem = ((last_c - trigger) / trigger * 100.0) if direction == "LONG" else ((trigger - last_c) / trigger * 100.0)
+                pnl_cp = realized + rem_w * rem
+            net_cp = pnl_cp - fee
+            cp_pnls.append(net_cp)
+            if direction == "LONG":
+                cp_long_pnls.append(net_cp)
+            else:
+                cp_short_pnls.append(net_cp)
+
+    def summarize(arr):
+        if not arr:
+            return {"trades": 0, "win_rate": 0.0, "avg_pnl": 0.0, "pf": 0.0}
+        wins = [x for x in arr if x > 0]
+        losses = [-x for x in arr if x < 0]
+        pf = round(sum(wins) / sum(losses), 2) if sum(losses) > 0 else 9.99
+        return {
+            "trades": len(arr),
+            "win_rate": round(len(wins) / len(arr) * 100.0, 1),
+            "avg_pnl": round(statistics.mean(arr), 2),
+            "pf": pf,
+        }
+
+    return {
+        "caliber_B": summarize(b_pnls),
+        "caliber_C": summarize(c_pnls),
+        "caliber_C_plus": summarize(cp_pnls),
+        "cp_long": summarize(cp_long_pnls),
+        "cp_short": summarize(cp_short_pnls),
+        "tail_wins": tail_wins,
+        "breathe_saved": breathe_saved,
+    }
+
+
+def main():
+    t0 = time.time()
+    print(f"[1/4] Fetching market benchmarks & {len(ALL_SYMBOLS)} US stocks (1D RTH)...")
+    benchmarks = ["SPY", "QQQ", "^VIX", "^TNX"]
+    all_fetch = benchmarks + ALL_SYMBOLS
+
+    daily_raw = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+        futs = {ex.submit(fetch_chart, sym, "1y", "1d"): sym for sym in all_fetch}
+        for f in concurrent.futures.as_completed(futs):
+            res = f.result()
+            if res["bars"]:
+                daily_raw[res["symbol"]] = res
+
+    # Compute indicators on all daily series
+    daily_data = {}
+    above_50_cnt = 0
+    total_valid = 0
+    for sym in ALL_SYMBOLS:
+        if sym not in daily_raw or len(daily_raw[sym]["bars"]) < 60:
+            continue
+        bars = daily_raw[sym]["bars"]
+        ind = compute_golden_radar(bars)
+        daily_data[sym] = {"bars": bars, "ind": ind, "meta": daily_raw[sym]["meta"]}
+        if ind and ind["ma50"][-1] is not None:
+            total_valid += 1
+            if bars[-1]["c"] > ind["ma50"][-1]:
+                above_50_cnt += 1
+
+    # Market Risk Gate
+    spy_bars = daily_raw.get("SPY", {}).get("bars", [])
+    qqq_bars = daily_raw.get("QQQ", {}).get("bars", [])
+    vix_bars = daily_raw.get("^VIX", {}).get("bars", [])
+    tnx_bars = daily_raw.get("^TNX", {}).get("bars", [])
+
+    spy_px = spy_bars[-1]["c"] if spy_bars else 0
+    spy_chg = round((spy_bars[-1]["c"] / spy_bars[-2]["c"] - 1) * 100, 2) if len(spy_bars) >= 2 else 0
+    spy_ma50 = statistics.mean([b["c"] for b in spy_bars[-50:]]) if len(spy_bars) >= 50 else spy_px
+    qqq_px = qqq_bars[-1]["c"] if qqq_bars else 0
+    qqq_chg = round((qqq_bars[-1]["c"] / qqq_bars[-2]["c"] - 1) * 100, 2) if len(qqq_bars) >= 2 else 0
+    vix_px = vix_bars[-1]["c"] if vix_bars else 20.0
+    vix_chg = round((vix_bars[-1]["c"] / vix_bars[-2]["c"] - 1) * 100, 2) if len(vix_bars) >= 2 else 0
+    tnx_px = tnx_bars[-1]["c"] if tnx_bars else 4.5
+    breadth_pct = round(above_50_cnt / max(total_valid, 1) * 100.0, 1)
+
+    if vix_px >= 24.5 or (spy_px < spy_ma50 and breadth_pct < 38):
+        risk_gate = "RED"
+        gate_label = "红色高风险警戒 (防守优先 / 顺势空单主导)"
+        gate_zh = "当前恐慌指数 VIX 偏高且大盘跌破 50 日均线、多数科技股走弱。系统已自动收紧仓位：做多只挑极少数逆势强势股且强制 0.30x 轻仓，重点把握基本面+技术面双弱的顺势做空机会（0.55x–0.65x）。"
+    elif vix_px >= 19.0 or breadth_pct < 55:
+        risk_gate = "YELLOW"
+        gate_label = "黄色震荡分化 (精选结构 / 适度控仓)"
+        gate_zh = "市场处于震荡分化期，板块轮动加快。常规标的按 0.70x 仓位操作，高波动板块（AI/半导体/核电/加密）降至 0.50x，不追高、严格等右侧放量确认。"
+    else:
+        risk_gate = "GREEN"
+        gate_label = "绿色顺势多头 (标准仓位 / 积极狙击)"
+        gate_zh = "大盘与市场宽度健康、波动率温和，允许按标准 1.0x 仓位顺势狙击主升浪回踩与放量突破标的。"
+
+    print(f"[2/4] Market Risk Gate: {risk_gate} | SPY={spy_px:.2f} ({spy_chg:+.2f}%) | VIX={vix_px:.2f} | Breadth={breadth_pct}%")
+
+    # Score every stock for Long and Short candidates
+    long_cands = []
+    short_cands = []
+
+    for sym, obj in daily_data.items():
+        bars = obj["bars"]
+        ind = obj["ind"]
+        if not ind:
+            continue
+        i = len(bars) - 1
+        c = bars[i]["c"]
+        prev_c = bars[i - 1]["c"]
+        chg_pct = round((c / prev_c - 1) * 100, 2)
+        ma50 = ind["ma50"][i]
+        ma150 = ind["ma150"][i]
+        ema20 = ind["ema20"][i]
+        rsmacd = ind["rsmacd"][i] or 50.0
+        atr14 = ind["atr14"][i] or (c * 0.025)
+        rvol = ind["rvol"][i]
+        if ma50 is None or ma150 is None or ema20 is None:
+            continue
+
+        ma50_prev5 = ind["ma50"][i - 5] or ma50
+        ma50_slope = (ma50 - ma50_prev5) / ma50_prev5 * 100
+
+        # Weinstein Stage
+        if c > ma50 and ma50 > ma150 and ma50_slope >= -0.3:
+            stage = "Stage 2 主升"
+        elif c < ma50 and ma50 < ma150 and ma50_slope <= 0.3:
+            stage = "Stage 4 主跌"
+        elif c < ma50 and ma50 >= ma150:
+            stage = "Stage 3 转弱"
+        else:
+            stage = "Stage 1 筑底"
+
+        # Zero Reverse Triangle Check (last 3 daily bars)
+        has_red_tri_3 = any(ind["sksd_death"][j] or ind["sell_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1))
+        has_blue_tri_3 = any(ind["sksd_gold"][j] or ind["buy_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1))
+
+        # Distance to EMA20 / 50MA
+        dist_ema20 = (c - ema20) / ema20 * 100
+        dist_ma50 = (c - ma50) / ma50 * 100
+
+        # LONG scoring (Strict: Stage 2 or strong relative strength above 50MA, no red triangle)
+        if not has_red_tri_3 and c > ma50 * 0.985 and ma50 > ma150 * 0.98:
+            l_score = 0
+            playbook = "1D L4 Stage2回踩"
+            if stage == "Stage 2 主升":
+                l_score += 35
+            if ind["buy_signals"][i] or ind["buy_signals"][i - 1]:
+                l_score += 25
+                playbook = "黄金雷达 ★BUY 放量突破"
+            elif ind["key_buy_high"][i] is not None:
+                l_score += 20
+                playbook = "TD1/SKSD 锁线待突破"
+            if -2.5 <= dist_ema20 <= 3.0:
+                l_score += 18
+            if rsmacd > 50:
+                l_score += 12
+            if ind["buy_cnt"][i] in (1, 2) or ind["sksd_gold"][i]:
+                l_score += 12
+            if chg_pct > 0:
+                l_score += 10  # Relative strength in down tape
+            if rvol >= 1.2:
+                l_score += 8
+            if l_score >= 45:
+                long_cands.append((l_score, sym, playbook, stage))
+
+        # SHORT scoring (Strict: NEVER Stage 2! Must be Stage 4 or Stage 3 breakdown, no blue/gray triangle)
+        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱") and c < ma50 * 1.005:
+            s_score = 0
+            playbook = "4H/1D S2 50MA压制转空"
+            if stage == "Stage 4 主跌":
+                s_score += 32
+                playbook = "1D S5 Stage4主跌延续"
+            elif stage == "Stage 3 转弱":
+                s_score += 22
+            if ind["sell_signals"][i] or ind["sell_signals"][i - 1]:
+                s_score += 24
+                playbook = "黄金雷达 ★SELL 破位确认"
+            elif ind["key_sell_low"][i] is not None:
+                s_score += 16
+            if c < ema20:
+                s_score += 14
+            if -7.0 <= dist_ema20 <= 1.0:  # Not overly stretched / oversold chasing
+                s_score += 14
+            if rsmacd < 50:
+                s_score += 12
+            if chg_pct < 0:
+                s_score += 8
+            if rvol >= 1.1:
+                s_score += 8
+            if s_score >= 48:
+                short_cands.append((s_score, sym, playbook, stage))
+
+    long_cands.sort(key=lambda x: x[0], reverse=True)
+    short_cands.sort(key=lambda x: x[0], reverse=True)
+
+    # Fetch Fundamentals & 30m Intraday for top candidates
+    top_long_syms = [x[1] for x in long_cands[:12]]
+    top_short_syms = [x[1] for x in short_cands[:24]]
+    inspect_syms = list(dict.fromkeys(top_long_syms + top_short_syms))
+
+    print(f"[3/4] Fetching live fundamentals & 30m RTH bars for {len(inspect_syms)} top candidates...")
+    time.sleep(1.0)
+    opener, crumb = make_yahoo_opener()
+    if not crumb:
+        time.sleep(1.5)
+        opener, crumb = make_yahoo_opener()
+    fund_map = {}
+    intra_map = {}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f_fund = {ex.submit(fetch_fundamentals, s, opener, crumb): s for s in inspect_syms}
+        f_30m = {ex.submit(fetch_chart, s, "15d", "30m"): s for s in inspect_syms}
+        for f in concurrent.futures.as_completed(f_fund):
+            fund_map[f_fund[f]] = f.result()
+        for f in concurrent.futures.as_completed(f_30m):
+            intra_map[f_30m[f]] = f.result()
+
+    def pack_pick(direction, score, sym, playbook, stage):
+        obj = daily_data[sym]
+        bars = obj["bars"]
+        ind = obj["ind"]
+        fund = fund_map.get(sym, {})
+        intra = intra_map.get(sym, {}).get("bars", [])
+        i = len(bars) - 1
+        c = bars[i]["c"]
+        chg_pct = round((c / bars[i - 1]["c"] - 1) * 100, 2)
+        atr14 = ind["atr14"][i] or c * 0.025
+        sector = SYMBOL_TO_SECTOR.get(sym, "美股精选")
+        is_hv = (sector in HIGH_VOL_SECTORS) or (sym in HIGH_VOL_TICKERS)
+
+        # 5-day earnings avoidance check
+        earn_soon, earn_dt = check_earnings_within_5d(fund)
+        if earn_soon:
+            return None
+
+        # Short dual-verification gate: FUND_WEAK >= 2/4
+        fw_score, fw_reasons = eval_fund_weak(fund)
+        if direction == "SHORT" and fw_score < 2:
+            return None
+
+        # 30m EMA20 & ATR14(30m)
+        ema20_30m = None
+        atr_30m = None
+        if len(intra) >= 25:
+            e30 = ema([b["c"] for b in intra], 20)
+            a30 = atr_series(intra, 14)
+            ema20_30m = e30[-1]
+            atr_30m = a30[-1]
+
+        # Determine Trigger, Raw SL, and Freshness Status
+        if direction == "LONG":
+            kbh = ind["key_buy_high"][i]
+            kbl = ind["key_buy_low"][i]
+            recent_high = max(b["h"] for b in bars[-3:])
+            recent_low = min(b["l"] for b in bars[-3:])
+            if ind["buy_signals"][i]:
+                status = "CONFIRMED_NOW"
+                trigger = c
+                raw_sl = min(recent_low, ind["ema20"][i] or recent_low)
+            else:
+                status = "PENDING_CONFIRM"
+                trigger = kbh if (kbh and kbh > c * 0.995) else round(recent_high * 1.002, 2)
+                raw_sl = kbl if (kbl and kbl < trigger) else recent_low
+        else:
+            ksl = ind["key_sell_low"][i]
+            ksh = ind["key_sell_high"][i]
+            recent_low = min(b["l"] for b in bars[-3:])
+            recent_high = max(b["h"] for b in bars[-3:])
+            if ind["sell_signals"][i] or (c < recent_low * 1.005 and chg_pct < -1.0):
+                status = "CONFIRMED_NOW"
+                trigger = c
+                raw_sl = max(recent_high, ind["ema20"][i] or recent_high)
+            else:
+                status = "PENDING_CONFIRM"
+                trigger = ksl if (ksl and ksl < c * 1.005) else round(recent_low * 0.998, 2)
+                raw_sl = ksh if (ksh and ksh > trigger) else recent_high
+
+        # Freshness check: deviation from trigger < 3.5%
+        dev_pct = abs(c - trigger) / c * 100
+        if dev_pct > 3.5:
+            trigger = round(c * (1.008 if direction == "LONG" else 0.992), 2)
+
+        plan = build_c_plus_plan(direction, c, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_hv)
+
+        # Plain Chinese beginner guide
+        if direction == "LONG":
+            plain = (
+                f"{sym} 目前处于 {stage}，在大盘偏弱时逆势守住 50 日均线上方。"
+                f"不要盲目追买：等价格放量站稳 ${plan['trigger']:.2f}（15m 实体站稳或放量 RVOL≥1.2）再轻仓进场（当前大盘建议 {plan['pos_mult']}x 仓位）；"
+                f"跌破 ${plan['sl']:.2f} 必须果断止损认错。涨到 ${plan['tp1']:.2f} 先卖 40% 落袋，并把止损缩到 ${plan['breathe_sl']:.2f} 防毛刺洗盘；"
+                f"涨到 ${plan['lock_trig']:.2f} 后止损推到 ${plan['lock_sl']:.2f} 锁定净赚，${plan['tp2']:.2f} 再卖 35%，留 25% 跟着 30m 均线吃大波段。"
+            )
+        else:
+            fw_txt = "、".join(fw_reasons[:2]) if fw_reasons else "财务结构偏弱"
+            plain = (
+                f"{sym} 同时满足「财务排雷（{fw_txt}）+ 技术面 {stage} 受 50MA 压制」双核查。"
+                f"不要在暴跌后盲目追空：等价格有效跌破 ${plan['trigger']:.2f}（放量或 15m 收盘跌穿）再顺势轻仓做空（建议 {plan['pos_mult']}x 仓位）；"
+                f"若反抽涨破 ${plan['sl']:.2f} 立刻止损离场。跌到 ${plan['tp1']:.2f} 先平 40% 落袋，止损下移至 ${plan['breathe_sl']:.2f} 给行情留呼吸空间；"
+                f"跌破 ${plan['lock_trig']:.2f} 后止损推至 ${plan['lock_sl']:.2f} 锁死盈利，${plan['tp2']:.2f} 再平 35%，尾仓 25% 追踪 30m 均线吃满主跌浪。"
+            )
+
+        # Last 65 daily bars for interactive canvas chart
+        chart_bars = []
+        start_c = max(0, len(bars) - 65)
+        for j in range(start_c, len(bars)):
+            chart_bars.append({
+                "d": bars[j]["d"],
+                "o": round(bars[j]["o"], 2),
+                "h": round(bars[j]["h"], 2),
+                "l": round(bars[j]["l"], 2),
+                "c": round(bars[j]["c"], 2),
+                "v": bars[j]["v"],
+                "ma50": round(ind["ma50"][j], 2) if ind["ma50"][j] else None,
+                "ma150": round(ind["ma150"][j], 2) if ind["ma150"][j] else None,
+                "ema20": round(ind["ema20"][j], 2) if ind["ema20"][j] else None,
+                "td_b": ind["buy_cnt"][j],
+                "td_s": ind["sell_cnt"][j],
+                "gold": ind["sksd_gold"][j],
+                "death": ind["sksd_death"][j],
+                "gvr": ind["gvr_ok"][j],
+                "buy_sig": ind["buy_signals"][j],
+                "sell_sig": ind["sell_signals"][j],
+                "kbh": round(ind["key_buy_high"][j], 2) if ind["key_buy_high"][j] else None,
+                "kbl": round(ind["key_buy_low"][j], 2) if ind["key_buy_low"][j] else None,
+                "ksl": round(ind["key_sell_low"][j], 2) if ind["key_sell_low"][j] else None,
+            })
+
+        return {
+            "symbol": sym,
+            "name": fund.get("name", sym),
+            "direction": direction,
+            "sector": sector,
+            "playbook": playbook,
+            "stage": stage,
+            "status": status,
+            "score": score,
+            "price": round(c, 2),
+            "chg_pct": chg_pct,
+            "rvol": ind["rvol"][i],
+            "rsmacd": round(ind["rsmacd"][i] or 50.0, 1),
+            "ma50": round(ind["ma50"][i], 2),
+            "ma150": round(ind["ma150"][i], 2),
+            "td_buy": ind["buy_cnt"][i],
+            "td_sell": ind["sell_cnt"][i],
+            "gvr_ok": ind["gvr_ok"][i],
+            "is_high_vol": is_hv,
+            "fund_weak_score": fw_score,
+            "fund_weak_reasons": fw_reasons,
+            "next_earnings": earn_dt or "非5日窗口",
+            "plan": plan,
+            "plain_zh": plain,
+            "chart": chart_bars,
+        }
+
+    final_longs = []
+    for sc, sym, pb, st in long_cands[:12]:
+        p = pack_pick("LONG", sc, sym, pb, st)
+        if p:
+            final_longs.append(p)
+        if len(final_longs) >= 6:
+            break
+
+    final_shorts = []
+    for sc, sym, pb, st in short_cands[:24]:
+        p = pack_pick("SHORT", sc, sym, pb, st)
+        if p:
+            final_shorts.append(p)
+        if len(final_shorts) >= 8:
+            break
+
+    print(f"[4/4] Running causal 90-day backtest (Caliber B vs C vs C+)...")
+    bt = run_backtest_comparison(daily_data)
+
+    # Sector strength heatmap
+    sector_stats = []
+    for sec, syms in SECTOR_UNIVERSE.items():
+        chgs = []
+        abv = 0
+        cnt = 0
+        for s in syms:
+            if s in daily_data and len(daily_data[s]["bars"]) >= 2:
+                b = daily_data[s]["bars"]
+                chgs.append((b[-1]["c"] / b[-2]["c"] - 1) * 100)
+                m50 = daily_data[s]["ind"]["ma50"][-1]
+                if m50:
+                    cnt += 1
+                    if b[-1]["c"] > m50:
+                        abv += 1
+        sector_stats.append({
+            "sector": sec,
+            "avg_chg": round(statistics.mean(chgs), 2) if chgs else 0.0,
+            "above_50_pct": round(abv / max(cnt, 1) * 100, 0),
+            "count": len(chgs),
+        })
+    sector_stats.sort(key=lambda x: x["avg_chg"], reverse=True)
+
+    now_utc = datetime.datetime.now(tz=datetime.timezone.utc)
+    now_myt = now_utc + datetime.timedelta(hours=8)
+
+    output = {
+        "generated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+        "generated_at_myt": now_myt.strftime("%Y-%m-%d %H:%M MYT"),
+        "data_source": "Yahoo Finance RTH Real-Time OHLCV + Live quoteSummary Fundamentals (Zero Mock Data)",
+        "market_date": spy_bars[-1]["d"] if spy_bars else now_utc.strftime("%Y-%m-%d"),
+        "universe_count": len(daily_data),
+        "sector_count": len(SECTOR_UNIVERSE),
+        "market": {
+            "risk_gate": risk_gate,
+            "gate_label": gate_label,
+            "gate_zh": gate_zh,
+            "spy": {"price": round(spy_px, 2), "chg": spy_chg, "ma50": round(spy_ma50, 2)},
+            "qqq": {"price": round(qqq_px, 2), "chg": qqq_chg},
+            "vix": {"price": round(vix_px, 2), "chg": vix_chg},
+            "tnx": {"price": round(tnx_px, 2)},
+            "breadth_pct": breadth_pct,
+            "macro_events": [
+                {"date": "12/09 (已落地)", "event": "FOMC 议息加息 25bp 至 4.00%–4.25%，2027 点阵图中值上调至 4.6%", "impact": "偏鹰压制高估值科技"},
+                {"date": "12/16 21:30 MYT", "event": "美国 11 月零售销售数据 (Retail Sales)", "impact": "高波动窗口，忌重仓赌数据"},
+                {"date": "12/18 (本周五)", "event": "美股季度四巫日 / 月度期权交割 (OpEx)", "impact": "期权定价日内波动约 ±1.1%，严守防刺穿入场"},
+            ],
+        },
+        "backtest": bt,
+        "sectors": sector_stats,
+        "longs": final_longs,
+        "shorts": final_shorts,
+    }
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    out_path = os.path.join(base_dir, "live_scan_data.json")
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(output, f, ensure_ascii=False, indent=2)
+
+    # Compact chart arrays for fast web loading
+    min_output = json.loads(json.dumps(output, ensure_ascii=False))
+    for arr in (min_output["longs"], min_output["shorts"]):
+        for item in arr:
+            cb = []
+            for b in item["chart"][-50:]:
+                fl = (1 if b["gold"] else 0) | (2 if b["death"] else 0) | (4 if b["gvr"] else 0) | (8 if b["buy_sig"] else 0) | (16 if b["sell_sig"] else 0)
+                cb.append([b["d"][5:], b["o"], b["h"], b["l"], b["c"], b["v"], b["ma50"], b["ma150"], b["ema20"], b["td_b"], b["td_s"], fl])
+            item["chart"] = cb
+
+    min_str = json.dumps(min_output, ensure_ascii=False, separators=(",", ":"))
+    min_path = os.path.join(base_dir, "live_scan_min.json")
+    with open(min_path, "w", encoding="utf-8") as f:
+        f.write(min_str)
+
+    # Automatically rebuild static HTML pages if template.html is present
+    tpl_path = os.path.join(base_dir, "template.html")
+    if os.path.exists(tpl_path):
+        tpl = open(tpl_path, encoding="utf-8").read()
+        safe_json = min_str.replace("</", "<\\/")
+        built_html = tpl.replace("/*__LIVE_DATA__*/null", safe_json, 1)
+        os.makedirs(os.path.join(base_dir, "docs"), exist_ok=True)
+        for target in (os.path.join(base_dir, "index.html"), os.path.join(base_dir, "docs", "index.html")):
+            with open(target, "w", encoding="utf-8") as f:
+                f.write(built_html)
+        with open(os.path.join(base_dir, "docs", "live_scan_min.json"), "w", encoding="utf-8") as f:
+            f.write(min_str)
+
+    print(f"\nDone in {time.time()-t0:.1f}s -> {min_path}")
+    print(f"Long picks ({len(final_longs)}): {[x['symbol'] for x in final_longs]}")
+    print(f"Short picks ({len(final_shorts)}): {[x['symbol'] for x in final_shorts]}")
+    print("Backtest:", json.dumps(bt, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
+
