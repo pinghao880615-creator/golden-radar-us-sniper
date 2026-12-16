@@ -14,6 +14,11 @@ import time
 import urllib.parse
 import urllib.request
 
+try:
+    import ledger_engine
+except ImportError:
+    ledger_engine = None
+
 # 严格覆盖用户指定的 10 大美股主题板块（240+ 只核心标的 + 新上市热门 IPO）
 SECTOR_UNIVERSE = {
     "Nasdaq 100": [
@@ -935,14 +940,22 @@ def main():
 
     print(f"[2/4] Market Risk Gate: {risk_gate} | SPY={spy_px:.2f} ({spy_chg:+.2f}%) | VIX={vix_px:.2f} | Breadth={breadth_pct}% | Scanned={len(daily_data)}")
 
-    # Score every stock for Long and Short candidates
+    # Load historical ledger & adaptive sector weights before scoring
+    ledger_obj = ledger_engine.load_ledger() if ledger_engine else {"entries": [], "adaptive_weights": {}}
+    if ledger_engine and ledger_obj.get("entries"):
+        ledger_engine.update_and_analyze_ledger(ledger_obj)
+    adaptive_weights = ledger_obj.get("adaptive_weights", {})
+
+    spy_ret5 = ((spy_bars[-1]["c"] / spy_bars[-6]["c"] - 1) * 100.0) if len(spy_bars) >= 6 else 0.0
+
+    # Score every stock for Long and Short candidates (STRICT ELITE FLOOR: never pad to 5!)
     long_cands = []
     short_cands = []
 
     for sym, obj in daily_data.items():
         bars = obj["bars"]
         ind = obj["ind"]
-        if not ind:
+        if not ind or len(bars) < 12:
             continue
         i = len(bars) - 1
         c = bars[i]["c"]
@@ -953,9 +966,17 @@ def main():
         ma150 = ind["ma150"][i] if ind["ma150"][i] is not None else ma50
         rsmacd = ind["rsmacd"][i] or 50.0
         atr14 = ind["atr14"][i] or (c * 0.025)
+        atr_pct = (atr14 / c) * 100.0
         rvol = ind["rvol"][i]
         if ma50 is None or ma150 is None or ema20 is None:
             continue
+
+        # Activity & anti-gap filter: skip dead flat pinned stocks (<1.35% ATR) and ultra-wide gap monsters (>7.5% ATR)
+        if atr_pct < 1.35 or atr_pct > 7.5:
+            continue
+
+        ret5 = ((c / bars[max(0, i - 5)]["c"] - 1) * 100.0) if i >= 5 else 0.0
+        rs_5d = ret5 - spy_ret5
 
         ma50_prev5 = (ind["ma50"][i - 5] if i >= 5 else None) or (ind["ema20"][i - 5] if i >= 5 else None) or ma50
         ma50_slope = (ma50 - ma50_prev5) / ma50_prev5 * 100
@@ -977,60 +998,63 @@ def main():
         has_red_tri_3 = any(ind["sksd_death"][j] or ind["sell_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1))
         has_blue_tri_3 = any(ind["sksd_gold"][j] or ind["buy_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1))
 
-        # Distance to EMA20 / 50MA
         dist_ema20 = (c - ema20) / ema20 * 100
-        dist_ma50 = (c - ma50) / ma50 * 100
+        sec_w = adaptive_weights.get(SYMBOL_TO_SECTOR.get(sym, ""), 1.0)
 
-        # LONG scoring (Strict: Stage 2 or strong relative strength above 50MA, no red triangle)
-        if not has_red_tri_3 and c > ma50 * 0.985 and ma50 > ma150 * 0.98:
+        # ELITE LONG scoring: Stage 2 + outperforming SPY (rs_5d >= +1.2%) + not collapsing today (chg_pct > -1.0%)
+        if not has_red_tri_3 and c > ma50 and ma50 > ma150 and rs_5d >= 1.2 and chg_pct > -1.0 and rsmacd >= 50:
             l_score = 0
-            playbook = "1D L4 Stage2回踩"
+            playbook = "1D L4 Stage2强势回踩"
             if stage in ("Stage 2 主升", "IPO 强势多头"):
-                l_score += 35
+                l_score += 34
             if ind["buy_signals"][i] or ind["buy_signals"][i - 1]:
-                l_score += 25
+                l_score += 24
                 playbook = "黄金雷达 ★BUY 放量突破"
             elif ind["key_buy_high"][i] is not None:
-                l_score += 20
-                playbook = "TD1/SKSD 锁线待突破"
-            if -2.5 <= dist_ema20 <= 3.0:
                 l_score += 18
-            if rsmacd > 50:
+                playbook = "TD1/SKSD 锁线待突破"
+            if -1.5 <= dist_ema20 <= 3.5:
+                l_score += 16
+            if rsmacd >= 55:
                 l_score += 12
-            if ind["buy_cnt"][i] in (1, 2) or ind["sksd_gold"][i]:
-                l_score += 12
-            if chg_pct > 0:
-                l_score += 10  # Relative strength in down tape
+            if rs_5d >= 3.0:
+                l_score += 10
+            if chg_pct > 0.3:
+                l_score += 8
             if rvol >= 1.2:
                 l_score += 8
-            if l_score >= 45:
+            l_score = round(l_score * sec_w, 1)
+            if l_score >= 66:
                 long_cands.append((l_score, sym, playbook, stage))
 
-        # SHORT scoring (Strict: NEVER Stage 2! Must be Stage 4 / Stage 3 / IPO breakdown, no blue/gray triangle)
-        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱", "IPO 破位转弱") and c < ma50 * 1.005:
+        # ELITE SHORT scoring: Stage 4/3 + underperforming SPY (rs_5d <= -1.2%) + NO strong bounce today (chg_pct <= +1.2%)
+        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱", "IPO 破位转弱") and c < ma50 and rs_5d <= -1.2 and chg_pct <= 1.2 and rsmacd <= 50:
             s_score = 0
             playbook = "4H/1D S2 50MA压制转空"
             if stage == "Stage 4 主跌":
-                s_score += 32
+                s_score += 34
                 playbook = "1D S5 Stage4主跌延续"
             elif stage in ("Stage 3 转弱", "IPO 破位转弱"):
                 s_score += 24
             if ind["sell_signals"][i] or ind["sell_signals"][i - 1]:
-                s_score += 24
+                s_score += 22
                 playbook = "黄金雷达 ★SELL 破位确认"
             elif ind["key_sell_low"][i] is not None:
-                s_score += 16
+                s_score += 15
             if c < ema20:
                 s_score += 14
-            if -7.0 <= dist_ema20 <= 1.0:  # Not overly stretched / oversold chasing
-                s_score += 14
-            if rsmacd < 50:
+            if -6.5 <= dist_ema20 <= 0.8:
                 s_score += 12
-            if chg_pct < 0:
+            if rsmacd <= 45:
+                s_score += 10
+            if rs_5d <= -3.0:
+                s_score += 8
+            if chg_pct < -0.5:
                 s_score += 8
             if rvol >= 1.1:
-                s_score += 8
-            if s_score >= 48:
+                s_score += 6
+            s_score = round(s_score * sec_w, 1)
+            if s_score >= 66:
                 short_cands.append((s_score, sym, playbook, stage))
 
     long_cands.sort(key=lambda x: x[0], reverse=True)
@@ -1081,7 +1105,7 @@ def main():
         if direction == "SHORT" and fw_score < 2:
             return None
 
-        # 30m EMA20 & ATR14(30m)
+        # 30m EMA20 & ATR14(30m) + Mandatory 30m Intraday Resonance Gate
         ema20_30m = None
         atr_30m = None
         if len(intra) >= 25:
@@ -1089,6 +1113,13 @@ def main():
             a30 = atr_series(intra, 14)
             ema20_30m = e30[-1]
             atr_30m = a30[-1]
+            last_30c = intra[-1]["c"]
+            # Reject picks whose 30m momentum is actively contradicting the 1D direction
+            if ema20_30m:
+                if direction == "LONG" and last_30c < ema20_30m * 0.994:
+                    return None
+                if direction == "SHORT" and last_30c > ema20_30m * 1.006:
+                    return None
 
         # Determine Trigger, Raw SL, and Freshness Status
         if direction == "LONG":
@@ -1281,12 +1312,23 @@ def main():
 
     now_utc = datetime.datetime.now(tz=datetime.timezone.utc)
     now_myt = now_utc + datetime.timedelta(hours=8)
+    mkt_date = spy_bars[-1]["d"] if spy_bars else now_utc.strftime("%Y-%m-%d")
+
+    # Closed-loop Historical Ledger: record today's elite picks & run strict causal 15m RTH audit
+    ledger_summary = None
+    if ledger_engine:
+        ledger_engine.record_picks_into_ledger(ledger_obj, final_longs + final_shorts, mkt_date, int(now_utc.timestamp()))
+        ledger_summary = ledger_engine.update_and_analyze_ledger(ledger_obj)
+        ledger_engine.save_ledger(ledger_obj)
+        os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs"), exist_ok=True)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "picks_ledger.json"), "w", encoding="utf-8") as lf:
+            json.dump(ledger_obj, lf, ensure_ascii=False, indent=2)
 
     output = {
         "generated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
         "generated_at_myt": now_myt.strftime("%Y-%m-%d %H:%M MYT"),
-        "data_source": "Yahoo Finance RTH Real-Time OHLCV + Live quoteSummary Fundamentals (Zero Mock Data)",
-        "market_date": spy_bars[-1]["d"] if spy_bars else now_utc.strftime("%Y-%m-%d"),
+        "data_source": "Yahoo Finance RTH Real-Time OHLCV + Official SEC EDGAR 10-K/10-Q (Zero Mock Data)",
+        "market_date": mkt_date,
         "universe_count": len(daily_data),
         "sector_count": len(SECTOR_UNIVERSE),
         "market": {
@@ -1300,7 +1342,7 @@ def main():
             "breadth_pct": breadth_pct,
             "macro_events": [
                 {"date": "12/09 (已落地)", "event": "FOMC 议息加息 25bp 至 4.00%–4.25%，2027 点阵图中值上调至 4.6%", "impact": "偏鹰压制高估值科技"},
-                {"date": "12/16 21:30 MYT", "event": "美国 11 月零售销售数据 (Retail Sales)", "impact": "高波动窗口，忌重仓赌数据"},
+                {"date": "12/16 (今日)", "event": "美国 11 月零售销售数据 (Retail Sales) 落地，盘中波动放大", "impact": "高波动窗口，宁缺毋滥"},
                 {"date": "12/18 (本周五)", "event": "美股季度四巫日 / 月度期权交割 (OpEx)", "impact": "期权定价日内波动约 ±1.1%，严守防刺穿入场"},
             ],
         },
@@ -1308,6 +1350,7 @@ def main():
         "sectors": sector_stats,
         "longs": final_longs,
         "shorts": final_shorts,
+        "ledger": ledger_summary,
     }
 
     base_dir = os.path.dirname(os.path.abspath(__file__))

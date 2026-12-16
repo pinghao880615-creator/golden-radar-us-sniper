@@ -93,6 +93,9 @@
       <button data-tab="backtest" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         📈 口径B/C/C+ 实测对比
       </button>
+      <button data-tab="ledger" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        📒 历史推荐账本 & 复盘优化
+      </button>
       <button data-tab="sop" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         ✅ 黄金雷达 SOP 检核单
       </button>
@@ -114,6 +117,7 @@
         </div>
       </div>
 
+      <div id="quality-banner" class="text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"></div>
       <div id="picks-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
     </main>
 
@@ -253,6 +257,56 @@
       </div>
     </section>
 
+    <!-- TAB 6: Historical Picks Ledger & Auto-Optimization -->
+    <section id="tab-ledger" class="hidden space-y-4">
+      <div id="ledger-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold">🧠 自动复盘诊断 & 选股参数优化建议</h2>
+            <span class="text-xs text-[var(--muted-foreground)]">每日自动反馈校准选股权重</span>
+          </div>
+          <div id="ledger-insights" class="space-y-2 text-xs"></div>
+        </div>
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <h2 class="text-sm font-bold">📊 各板块实盘表现 & 自动校准权重</h2>
+          <div id="ledger-sectors" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold">📋 历史推荐全量账本（15m RTH 严格因果实盘回测）</h2>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button data-lfilter="ALL" class="lpill pill-btn active text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">全部记录</button>
+            <button data-lfilter="TRIGGERED" class="lpill pill-btn text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">已触发交易</button>
+            <button data-lfilter="SAVED" class="lpill pill-btn text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">🛡️ 避坑作废</button>
+            <button data-lfilter="LONG" class="lpill pill-btn text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">仅做多</button>
+            <button data-lfilter="SHORT" class="lpill pill-btn text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">仅做空</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2 pr-3">推荐日</th>
+                <th class="py-2 pr-3">标的 / 板块</th>
+                <th class="py-2 pr-3">方向</th>
+                <th class="py-2 pr-3">触发 / 止损</th>
+                <th class="py-2 pr-3">最新价</th>
+                <th class="py-2 pr-3">口径C+ 实盘状态</th>
+                <th class="py-2 pr-3">C+ 净盈亏</th>
+                <th class="py-2 pr-3">裸方向</th>
+                <th class="py-2">复盘诊断</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 5: Golden Radar SOP Checklist -->
     <section id="tab-sop" class="hidden space-y-4">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -300,7 +354,8 @@
       sectorFilter: "ALL",
       search: "",
       selectedSymbol: null,
-      sopChecked: {}
+      sopChecked: {},
+      ledgerFilter: "ALL"
     };
 
     function allPicks() {
@@ -388,6 +443,10 @@
         return true;
       });
 
+      const qb = document.getElementById("quality-banner");
+      if (qb) {
+        qb.innerHTML = `🎯 <strong class="text-[var(--foreground)]">宁缺毋滥严选模式：</strong>今日从 ${DATA.universe_count} 只美股中经「1D+30m 双周期共振 + 相对强弱 RS + 活跃度防跳空 + 做空SEC双核查」仅筛选出 <strong class="text-[var(--foreground)]">${DATA.longs.length} 只做多</strong> 与 <strong class="text-[var(--foreground)]">${DATA.shorts.length} 只做空</strong>（绝不勉强凑满 5 只）。`;
+      }
       const grid = document.getElementById("picks-grid");
       if (!list.length) {
         grid.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-[var(--muted-foreground)] bg-[var(--card)] rounded-xl border border-[var(--border)]">当前筛选条件下暂无标的，请切换方向或板块。</div>`;
@@ -1010,7 +1069,7 @@
     function switchTab(tab) {
       state.tab = tab;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-      ["picks", "chart", "calc", "backtest", "sop"].forEach(t => {
+      ["picks", "chart", "calc", "backtest", "ledger", "sop"].forEach(t => {
         document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
       });
       if (tab === "chart") {
@@ -1030,12 +1089,80 @@
       switchTab("calc");
     }
 
+
+    // --- TAB 6: Historical Picks Ledger & Auto-Optimization ---
+    function renderLedger() {
+      const L = DATA.ledger;
+      if (!L) return;
+      const kpis = [
+        { l: "累计记录历史推荐", v: `${L.total_logged} 只`, s: `已触发 ${L.triggered_count} · 待触发 ${L.waiting_count}`, col: "var(--foreground)" },
+        { l: "🛡️ 口径C+ 避坑拦截", v: `${L.saved_before_trigger} 笔`, s: "未触发先破损/跳空，0%亏损", col: "var(--warning)" },
+        { l: "🏆 口径C+ 实盘胜率 / 均盈", v: L.cp_win_rate != null ? `${L.cp_win_rate}%` : "待触发", s: `已触发均盈 ${fmtSign(L.cp_avg_pnl)}`, col: "var(--success)" },
+        { l: "📊 裸方向对照 (若硬买硬空)", v: L.bare_win_rate != null ? `${L.bare_win_rate}%` : "-", s: `裸方向均盈 ${fmtSign(L.bare_avg_pnl)}`, col: L.bare_avg_pnl >= 0 ? "var(--success)" : "var(--error)" }
+      ];
+      document.getElementById("ledger-kpis").innerHTML = kpis.map(k => `
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
+          <div class="text-xs text-[var(--muted-foreground)]">${k.l}</div>
+          <div class="text-lg font-bold font-mono tabular-nums mt-0.5" style="color:${k.col}">${k.v}</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${k.s}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("ledger-insights").innerHTML = (L.insights || []).map(ins => {
+        const col = ins.type === "protect" ? "var(--success)" : ins.type === "warn" ? "var(--warning)" : ins.type === "boost" ? "var(--primary)" : "var(--muted-foreground)";
+        return `
+        <div class="p-3 rounded-lg border bg-[var(--background)]" style="border-color:color-mix(in srgb, ${col} 40%, var(--border))">
+          <div class="font-semibold" style="color:${col}">${ins.title}</div>
+          <div class="text-[var(--muted-foreground)] mt-1 leading-relaxed">${ins.detail}</div>
+        </div>`;
+      }).join("");
+
+      document.getElementById("ledger-sectors").innerHTML = (L.by_sector || []).map(s => `
+        <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold">${s.sector} <span class="text-[var(--muted-foreground)] font-normal">(${s.total}只 · 避坑${s.saved})</span></div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">触发 ${s.triggered} 笔 · 裸方向均盈 ${fmtSign(s.avg_bare_pnl)}</div>
+          </div>
+          <span class="font-mono font-bold px-2 py-0.5 rounded border border-[var(--border)]" style="color:${s.weight < 1 ? 'var(--warning)' : s.weight > 1 ? 'var(--success)' : 'var(--foreground)'}">权重 ${s.weight.toFixed(2)}x</span>
+        </div>
+      `).join("") || "<div class='text-[var(--muted-foreground)]'>暂无历史板块统计</div>";
+
+      const rows = (L.entries || []).filter(e => {
+        const a = e.audit || {};
+        if (state.ledgerFilter === "TRIGGERED") return !!a.triggered;
+        if (state.ledgerFilter === "SAVED") return ["INVALIDATED_GAP_SL", "INVALIDATED_BEFORE_TRIGGER", "EXPIRED_GAP_PAST_TP1"].includes(a.status);
+        if (state.ledgerFilter === "LONG") return e.direction === "LONG";
+        if (state.ledgerFilter === "SHORT") return e.direction === "SHORT";
+        return true;
+      });
+
+      document.getElementById("ledger-tbody").innerHTML = rows.map(e => {
+        const a = e.audit || {};
+        const isL = e.direction === "LONG";
+        const cpCol = (a.cp_pnl || 0) > 0 ? "var(--success)" : (a.cp_pnl || 0) < 0 ? "var(--error)" : "var(--muted-foreground)";
+        const bareCol = (a.bare_pnl || 0) > 0 ? "var(--success)" : (a.bare_pnl || 0) < 0 ? "var(--error)" : "var(--muted-foreground)";
+        return `
+        <tr>
+          <td class="py-2 pr-3 font-mono whitespace-nowrap">${e.rec_date}</td>
+          <td class="py-2 pr-3 whitespace-nowrap"><strong class="font-mono">${e.symbol}</strong> <span class="text-[var(--muted-foreground)]">${e.sector}</span></td>
+          <td class="py-2 pr-3 font-semibold whitespace-nowrap" style="color:${isL ? 'var(--success)' : 'var(--error)'}">${isL ? '📈 做多' : '📉 做空'}</td>
+          <td class="py-2 pr-3 font-mono whitespace-nowrap">$${Number(e.trigger).toFixed(2)} / $${Number(e.sl).toFixed(2)}</td>
+          <td class="py-2 pr-3 font-mono whitespace-nowrap">$${Number(a.latest_price || e.rec_price).toFixed(2)}</td>
+          <td class="py-2 pr-3 whitespace-nowrap font-medium">${a.status_zh || '待更新'}</td>
+          <td class="py-2 pr-3 font-mono font-bold whitespace-nowrap" style="color:${cpCol}">${fmtSign(a.cp_pnl || 0)}</td>
+          <td class="py-2 pr-3 font-mono whitespace-nowrap" style="color:${bareCol}">${fmtSign(a.bare_pnl || 0)}</td>
+          <td class="py-2 text-[var(--muted-foreground)]">${a.diagnosis || ''}</td>
+        </tr>`;
+      }).join("") || "<tr><td colspan='9' class='py-6 text-center text-[var(--muted-foreground)]'>当前筛选条件下暂无历史记录</td></tr>";
+    }
+
     function initApp() {
       if (!DATA) return;
       renderHeaderAndMarket();
       populateFilters();
       renderPicks();
       renderBacktest();
+      renderLedger();
       renderSOP();
       if (allPicks().length) loadCalcPreset(allPicks()[0].symbol);
     }
@@ -1058,6 +1185,11 @@
       if (e.target.value !== "CUSTOM") loadCalcPreset(e.target.value);
     });
     document.getElementById("sop-reset").addEventListener("click", () => { state.sopChecked = {}; renderSOP(); });
+    document.querySelectorAll("[data-lfilter]").forEach(b => b.addEventListener("click", () => {
+      state.ledgerFilter = b.dataset.lfilter;
+      document.querySelectorAll("[data-lfilter]").forEach(x => x.classList.toggle("active", x === b));
+      renderLedger();
+    }));
 
     // Canvas hover
     const canvasEl = document.getElementById("radar-canvas");
