@@ -479,6 +479,38 @@
         "max_adverse": 0.0,
         "diagnosis": "等待开盘后首根 15m 实盘 K 线"
       }
+    },
+    {
+      "id": "2026-12-15|RDWR|LONG",
+      "rec_date": "2026-12-15",
+      "rec_ts": 1797472285,
+      "symbol": "RDWR",
+      "name": "Radware Ltd.",
+      "direction": "LONG",
+      "sector": "网络安全",
+      "playbook": "1D L4 Stage2强势回踩",
+      "timeframe": "1D 日线波段",
+      "valid_until": "2026-12-18",
+      "rec_price": 42.8,
+      "trigger": 43.86,
+      "sl": 41.75,
+      "tp1": 45.75,
+      "breathe_sl": 43.23,
+      "lock_trig": 46.81,
+      "lock_sl": 44.28,
+      "tp2": 48.49,
+      "risk_pct": 4.8,
+      "audit": {
+        "status": "WAITING_TRIGGER",
+        "status_zh": "⏳ 有效期内待触发",
+        "triggered": false,
+        "latest_price": 42.8,
+        "cp_pnl": 0.0,
+        "bare_pnl": 0.0,
+        "max_favorable": 0.0,
+        "max_adverse": 0.0,
+        "diagnosis": "等待开盘后首根 15m 实盘 K 线"
+      }
     }
   ],
   "adaptive_weights": {
