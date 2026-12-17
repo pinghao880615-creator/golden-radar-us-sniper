@@ -971,8 +971,8 @@ def main():
         if ma50 is None or ma150 is None or ema20 is None:
             continue
 
-        # Activity & anti-gap filter: skip dead flat pinned stocks (<1.35% ATR) and ultra-wide gap monsters (>7.5% ATR)
-        if atr_pct < 1.35 or atr_pct > 7.5:
+        # Activity & anti-gap filter: skip dead flat pinned stocks (<1.2% ATR) and ultra-wide gap monsters (>7.5% ATR)
+        if atr_pct < 1.20 or atr_pct > 7.5:
             continue
 
         ret5 = ((c / bars[max(0, i - 5)]["c"] - 1) * 100.0) if i >= 5 else 0.0
@@ -1001,38 +1001,38 @@ def main():
         dist_ema20 = (c - ema20) / ema20 * 100
         sec_w = adaptive_weights.get(SYMBOL_TO_SECTOR.get(sym, ""), 1.0)
 
-        # ELITE LONG scoring: Stage 2 + outperforming SPY (rs_5d >= +1.2%) + not collapsing today (chg_pct > -1.0%)
-        if not has_red_tri_3 and c > ma50 and ma50 > ma150 and rs_5d >= 1.2 and chg_pct > -1.0 and rsmacd >= 50:
+        # ELITE LONG scoring: Stage 2 + outperforming SPY (rs_5d >= +0.5%) + healthy pullback allowed (chg_pct > -1.8%)
+        if not has_red_tri_3 and c > ma50 and ma50 > ma150 and rs_5d >= 0.5 and chg_pct > -1.8 and rsmacd >= 48:
             l_score = 0
             playbook = "1D L4 Stage2强势回踩"
             if stage in ("Stage 2 主升", "IPO 强势多头"):
-                l_score += 34
+                l_score += 32
             if ind["buy_signals"][i] or ind["buy_signals"][i - 1]:
                 l_score += 24
                 playbook = "黄金雷达 ★BUY 放量突破"
             elif ind["key_buy_high"][i] is not None:
                 l_score += 18
                 playbook = "TD1/SKSD 锁线待突破"
-            if -1.5 <= dist_ema20 <= 3.5:
+            if -2.5 <= dist_ema20 <= 4.0:
                 l_score += 16
-            if rsmacd >= 55:
-                l_score += 12
-            if rs_5d >= 3.0:
+            if rsmacd >= 52:
                 l_score += 10
-            if chg_pct > 0.3:
+            if rs_5d >= 2.0:
+                l_score += 10
+            if chg_pct > 0.0:
                 l_score += 8
-            if rvol >= 1.2:
+            if rvol >= 1.15:
                 l_score += 8
             l_score = round(l_score * sec_w, 1)
-            if l_score >= 66:
+            if l_score >= 54:
                 long_cands.append((l_score, sym, playbook, stage))
 
-        # ELITE SHORT scoring: Stage 4/3 + underperforming SPY (rs_5d <= -1.2%) + NO strong bounce today (chg_pct <= +1.2%)
-        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱", "IPO 破位转弱") and c < ma50 and rs_5d <= -1.2 and chg_pct <= 1.2 and rsmacd <= 50:
+        # ELITE SHORT scoring: Stage 4/3 + underperforming SPY (rs_5d <= -0.5%) + NO violent squeeze today (chg_pct <= +1.8%)
+        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱", "IPO 破位转弱") and c < ma50 and rs_5d <= -0.5 and chg_pct <= 1.8 and rsmacd <= 52:
             s_score = 0
             playbook = "4H/1D S2 50MA压制转空"
             if stage == "Stage 4 主跌":
-                s_score += 34
+                s_score += 32
                 playbook = "1D S5 Stage4主跌延续"
             elif stage in ("Stage 3 转弱", "IPO 破位转弱"):
                 s_score += 24
@@ -1042,19 +1042,19 @@ def main():
             elif ind["key_sell_low"][i] is not None:
                 s_score += 15
             if c < ema20:
-                s_score += 14
-            if -6.5 <= dist_ema20 <= 0.8:
                 s_score += 12
-            if rsmacd <= 45:
+            if -7.0 <= dist_ema20 <= 1.5:
+                s_score += 12
+            if rsmacd <= 48:
                 s_score += 10
-            if rs_5d <= -3.0:
+            if rs_5d <= -2.0:
                 s_score += 8
-            if chg_pct < -0.5:
+            if chg_pct < -0.3:
                 s_score += 8
             if rvol >= 1.1:
                 s_score += 6
             s_score = round(s_score * sec_w, 1)
-            if s_score >= 66:
+            if s_score >= 54:
                 short_cands.append((s_score, sym, playbook, stage))
 
     long_cands.sort(key=lambda x: x[0], reverse=True)
@@ -1114,11 +1114,11 @@ def main():
             ema20_30m = e30[-1]
             atr_30m = a30[-1]
             last_30c = intra[-1]["c"]
-            # Reject picks whose 30m momentum is actively contradicting the 1D direction
+            # Reject picks whose 30m momentum is actively contradicting the 1D direction (allow +/-1.2% pullback to EMA20)
             if ema20_30m:
-                if direction == "LONG" and last_30c < ema20_30m * 0.994:
+                if direction == "LONG" and last_30c < ema20_30m * 0.988:
                     return None
-                if direction == "SHORT" and last_30c > ema20_30m * 1.006:
+                if direction == "SHORT" and last_30c > ema20_30m * 1.012:
                     return None
 
         # Determine Trigger, Raw SL, and Freshness Status

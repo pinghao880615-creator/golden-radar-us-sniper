@@ -365,19 +365,19 @@ def update_and_analyze_ledger(ledger):
 
     for sec, st in sector_map.items():
         inv_rate = st["saved"] / max(st["total"], 1)
-        if st["total"] >= 2 and inv_rate >= 0.5:
-            adaptive_weights[sec] = 0.75
+        if st["total"] >= 4 and inv_rate >= 0.55:
+            adaptive_weights[sec] = 0.88
             insights.append({
                 "type": "warn",
                 "title": f"优化降权：「{sec}」跳空失效偏高（{st['saved']}/{st['total']} 笔未触发先破损）",
-                "detail": f"系统已自动将「{sec}」权重下调至 0.75x，并提高 30m 小周期共振与 ATR 波动上限过滤，防止隔夜跳空洗盘。",
+                "detail": f"系统已自动将「{sec}」权重微调至 0.88x，并叠加 ATR 波动上限过滤，防止隔夜跳空洗盘。",
             })
-        elif st["triggered"] >= 2 and (st["wins"] / st["triggered"]) >= 0.65:
-            adaptive_weights[sec] = 1.15
+        elif st["triggered"] >= 3 and (st["wins"] / st["triggered"]) >= 0.65:
+            adaptive_weights[sec] = 1.12
             insights.append({
                 "type": "boost",
                 "title": f"优势加权：「{sec}」实盘触发胜率优异（{round(st['wins']/st['triggered']*100)}% ）",
-                "detail": f"系统已自动将「{sec}」权重提升至 1.15x，优先推荐该板块高胜率形态。",
+                "detail": f"系统已自动将「{sec}」权重提升至 1.12x，优先推荐该板块高胜率形态。",
             })
 
     if not insights:
