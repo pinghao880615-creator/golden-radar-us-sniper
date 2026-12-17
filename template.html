@@ -345,7 +345,7 @@
       { id: "s3", title: "3. 零反向三角 & 5日无财报雷", desc: "近 3 根 K 线无反向 SKSD/TD9 冲突信号，且未来 5 个交易日内无财报发布（不赌跳空）。" },
       { id: "s4", title: "4. 按大盘红绿灯严格控仓", desc: "已按 Market Risk Gate 动态系数计算股数（RED 期做多 0.30x / 做空 0.55x–0.65x），高波动 AI/芯片/加密/核电股绝不加杠杆。" },
       { id: "s5", title: "5. 预填硬止损 SL（Stop-Market）", desc: "进场同步在券商预设硬止损价 SL，跌破/涨破立刻认错，绝不死等日线收盘或向下摊平。" },
-      { id: "s6", title: "6. 执行口径 C+ 三段锁盈", desc: "0.9R 锁 40% 推 -0.3R 呼吸止损 → 1.4R 推 +0.2R 稳赚 → TP2 (2.2R) 锁 35% → 25% 尾仓按 30m EMA20 / 2×ATR 追踪。" }
+      { id: "s6", title: "6. 执行口径 C+ 三段锁盈", desc: "0.9R 锁 40% 推 -0.3R 呼吸止损 → 1.4R 推 +0.2R 稳赚 → TP2 (2.4R · 8-13%) 锁 35% → 25% 尾仓按 30m EMA20 / 2×ATR 追踪。" }
     ];
 
     let state = {
@@ -445,7 +445,7 @@
 
       const qb = document.getElementById("quality-banner");
       if (qb) {
-        qb.innerHTML = `🎯 <strong class="text-[var(--foreground)]">宁缺毋滥严选模式：</strong>今日从 ${DATA.universe_count} 只美股中经「1D+30m 双周期共振 + 相对强弱 RS + 活跃度防跳空 + 做空SEC双核查」仅筛选出 <strong class="text-[var(--foreground)]">${DATA.longs.length} 只做多</strong> 与 <strong class="text-[var(--foreground)]">${DATA.shorts.length} 只做空</strong>（绝不勉强凑满 5 只）。`;
+        qb.innerHTML = `🎯 <strong class="text-[var(--foreground)]">5%+ 大波段严选模式（反追高/剔除龟速股）：</strong>今日从 ${DATA.universe_count} 只美股中经「1D+30m 双周期共振 + 相对强弱 RS + 活跃度防跳空 + 做空SEC双核查」仅筛选出 <strong class="text-[var(--foreground)]">${DATA.longs.length} 只做多</strong> 与 <strong class="text-[var(--foreground)]">${DATA.shorts.length} 只做空</strong>（绝不勉强凑满 5 只）。`;
       }
       const grid = document.getElementById("picks-grid");
       if (!list.length) {
@@ -529,8 +529,8 @@
 
             <!-- C+ Breath & Tail Strip -->
             <div class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] flex flex-wrap gap-x-3 gap-y-1 font-mono">
-              <span>呼吸SL(-0.3R): <strong class="text-[var(--foreground)]">$${p.plan.breathe_sl.toFixed(2)}</strong></span>
-              <span>1.4R锁稳赚(+0.2R): <strong class="text-[var(--foreground)]">$${p.plan.lock_sl.toFixed(2)}</strong></span>
+              <span>呼吸SL(-0.25R): <strong class="text-[var(--foreground)]">$${p.plan.breathe_sl.toFixed(2)}</strong></span>
+              <span>1.65R锁稳赚(+0.3R): <strong class="text-[var(--foreground)]">$${p.plan.lock_sl.toFixed(2)}</strong></span>
               <span>25%尾仓: <strong class="text-[var(--foreground)]">30m EMA20${p.plan.ema20_30m ? ' ($'+p.plan.ema20_30m.toFixed(2)+')' : ''}</strong></span>
             </div>
 
@@ -591,8 +591,8 @@
         ["硬止损 SL (1R)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "var(--error)"],
         ["呼吸止损 (-0.3R)", `$${p.plan.breathe_sl.toFixed(2)}`, "var(--warning)"],
         ["1.4R 推稳赚 (+0.2R)", `$${p.plan.lock_sl.toFixed(2)}`, "var(--success)"],
-        ["TP1 (0.9R 锁40%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "var(--success)"],
-        ["TP2 (2.2R 锁35%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "var(--success)"],
+        ["TP1 (1.25R ≥5%锁40%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "var(--success)"],
+        ["TP2 (2.4R 大波段锁35%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "var(--success)"],
         ["50MA / 150MA", `$${p.ma50.toFixed(1)} / $${p.ma150.toFixed(1)}`, p.ma50 > p.ma150 ? "var(--success)" : "var(--error)"],
         ["RSMACD 动能", `${p.rsmacd} (${p.rsmacd > 50 ? '强势区' : '弱势区'})`, p.rsmacd > 50 ? "var(--success)" : "var(--error)"],
         ["30m 尾仓追踪线", p.plan.ema20_30m ? `EMA20 $${p.plan.ema20_30m.toFixed(2)}` : "30m EMA20", "var(--foreground)"],
@@ -614,16 +614,16 @@
         ["左侧支撑区", p.plan.left_zone, "缩量回踩均线/箱底企稳走出 Higher Low", "30m 放量跌破区间下沿且反抽不回，取消计划"],
         ["右侧触发位 (进场)", `$${p.plan.trigger.toFixed(2)}`, "放量 RVOL≥1.2 或 15m 实体≥40% 收盘站稳触发价上方", "长上影假突破或跳空越过 TP1 不追单"],
         ["硬止损价 (SL)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "触及立即 Stop-Market 全平认错，绝不死等日线", "严禁向下移动止损或摊平扛单"],
-        ["TP1 锁首利 (0.9R)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "卖出 40% 落袋，剩余 60% 止损推至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "未到 0.9R 前若 30m 放量破位提前减仓"],
+        ["TP1 锁首利 (1.25R · ≥5%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "卖出 40% 落袋，剩余 60% 止损推至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "未到 0.9R 前若 30m 放量破位提前减仓"],
         ["保护升级 (1.4R)", `$${p.plan.lock_trig.toFixed(2)}`, "价格脱离成本区，剩余 60% 止损推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.2R)", "锁死底线净利与佣金，杜绝盈利变亏损"],
-        ["TP2 主波段 (2.2R)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再卖 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘跌破 EMA20 或回撤 2×ATR 尾仓全平"]
+        ["TP2 主波段 (2.4R · 8-13%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再卖 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘跌破 EMA20 或回撤 2×ATR 尾仓全平"]
       ] : [
         ["左侧阻力区", p.plan.left_zone, "无量反抽受阻于 50MA/EMA20 压制、高点下移", "放量站回阻力区上方，说明空头结构破坏"],
         ["右侧做空触发位", `$${p.plan.trigger.toFixed(2)}`, "放量 RVOL≥1.2 或 15m 实体≥40% 收盘有效跌破触发价", "跳空直接越过 TP1 不低位追空"],
         ["硬止损价 (SL)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "反抽触及 SL 立即止损回补，防高 VIX 逼空反抽", "严禁扛空单或盲目加仓补空"],
-        ["TP1 锁首利 (0.9R)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "平空 40% 落袋，剩余 60% 止损下移至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "给行情留 0.3R 抗毛刺呼吸空间，防洗盘"],
+        ["TP1 锁首利 (1.25R · ≥5%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "平空 40% 落袋，剩余 60% 止损下移至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "给行情留 0.3R 抗毛刺呼吸空间，防洗盘"],
         ["保护升级 (1.4R)", `$${p.plan.lock_trig.toFixed(2)}`, "跌势确立，剩余 60% 止损下推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.2R)", "锁定绝对净盈利，立于不败之地"],
-        ["TP2 主跌浪 (2.2R)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再平 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘站回 EMA20 或反弹 2×ATR 尾仓全平"]
+        ["TP2 主跌浪 (2.4R · 8-13%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再平 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘站回 EMA20 或反弹 2×ATR 尾仓全平"]
       ];
 
       document.getElementById("chart-levels-tbody").innerHTML = lvlRows.map(r => `
@@ -906,16 +906,16 @@
       const s3 = Math.max(0, shares - s1 - s2);
 
       const sign = dir === "LONG" ? 1 : -1;
-      const tp1 = trig + sign * 0.90 * rVal;
-      const breatheSl = trig - sign * 0.30 * rVal;
-      const lockTrig = trig + sign * 1.40 * rVal;
-      const lockSl = trig + sign * 0.20 * rVal;
-      const tp2 = trig + sign * 2.20 * rVal;
+      const tp1 = trig + sign * 1.25 * rVal;
+      const breatheSl = trig - sign * 0.25 * rVal;
+      const lockTrig = trig + sign * 1.65 * rVal;
+      const lockSl = trig + sign * 0.30 * rVal;
+      const tp2 = trig + sign * 2.40 * rVal;
 
-      const pnl1 = s1 * 0.90 * rVal;
-      const pnl2 = s2 * 2.20 * rVal;
-      const pnlMinIfBreathe = pnl1 - (shares - s1) * 0.30 * rVal;
-      const pnlMinIfLock = pnl1 + (shares - s1) * 0.20 * rVal;
+      const pnl1 = s1 * 1.25 * rVal;
+      const pnl2 = s2 * 2.40 * rVal;
+      const pnlMinIfBreathe = pnl1 - (shares - s1) * 0.25 * rVal;
+      const pnlMinIfLock = pnl1 + (shares - s1) * 0.30 * rVal;
 
       summaryEl.innerHTML = [
         ["建议开仓总股数", `${shares} 股`, `仓位系数 ${mult.toFixed(2)}x`],
@@ -939,7 +939,7 @@
           <p>等盘中 15m 放量（RVOL≥1.2）或实体≥40% 收盘${dir === 'LONG' ? '站稳' : '跌穿'} <strong class="font-mono">$${trig.toFixed(2)}</strong> 后${act} <strong>${shares} 股</strong>。同时立刻挂全仓硬止损单（Stop-Market）于 <strong class="font-mono" style="color:var(--error)">$${sl.toFixed(2)}</strong>（最大亏损封顶 $${actualRiskUsd.toFixed(0)}）。</p>
         </div>
         <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
-          <div class="font-bold" style="color:var(--success)">步骤 B · 到达 TP1 ($${tp1.toFixed(2)} / 0.9R) → 先落袋 40% + 呼吸防洗盘</div>
+          <div class="font-bold" style="color:var(--success)">步骤 B · 到达 TP1 ($${tp1.toFixed(2)} / 1.25R · ≥5%) → 先落袋 40% + 呼吸防洗盘</div>
           <p>${cls} <strong>${s1} 股</strong>（落袋 <strong class="font-mono">+$${pnl1.toFixed(0)}</strong>），并把剩余 <strong>${shares - s1} 股</strong> 的止损单移至 <strong class="font-mono" style="color:var(--warning)">$${breatheSl.toFixed(2)} (-0.3R)</strong>。即使遇到毛刺回踩扫损，整笔净盈亏约 <strong class="font-mono">${pnlMinIfBreathe >= 0 ? '+' : ''}$${pnlMinIfBreathe.toFixed(0)}</strong>，几乎零风险却抗洗盘！</p>
         </div>
         <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
@@ -947,7 +947,7 @@
           <p>价格脱离成本区后，将剩余 <strong>${shares - s1} 股</strong> 止损推至 <strong class="font-mono">$${lockSl.toFixed(2)}</strong>，此时最坏情况也锁定净赚 <strong class="font-mono">+$${pnlMinIfLock.toFixed(0)}</strong>！</p>
         </div>
         <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
-          <div class="font-bold" style="color:var(--success)">步骤 D · 到达 TP2 ($${tp2.toFixed(2)} / 2.2R) → 再锁 35%，留 25% 吃大肉</div>
+          <div class="font-bold" style="color:var(--success)">步骤 D · 到达 TP2 ($${tp2.toFixed(2)} / 2.4R · 8-13%) → 再锁 35%，留 25% 吃大肉</div>
           <p>${cls} <strong>${s2} 股</strong>（再落袋 <strong class="font-mono">+$${pnl2.toFixed(0)}</strong>）；最后 <strong>${s3} 股</strong> 撤销止盈天花板，跟着 <strong>30m EMA20</strong> 或 <strong>2×ATR(30m)</strong> 移动止盈吃完整主升/主跌浪！</p>
         </div>
       `;

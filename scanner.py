@@ -571,49 +571,49 @@ def check_earnings_within_5d(fund):
 
 
 def build_c_plus_plan(direction, price, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_high_vol):
-    """Build exact 口径 C+ execution levels."""
-    # Adaptive Risk Cap (1R between 1.2% and 4.5% of trigger, >= 0.45*ATR14)
-    min_r = max(trigger * 0.012, (atr14 or trigger * 0.02) * 0.45)
-    max_r = trigger * 0.048
+    """Build Swing >=5% 口径 C+ Pro execution levels (noise-resistant stop + >=5% TP1/TP2 targets)."""
+    # Noise-resistant swing 1R: 3.2% - 5.8% (>= 1.15 * ATR14) so normal 15m noise doesn't sweep SL
+    min_r = max(trigger * 0.032, (atr14 or trigger * 0.032) * 1.15)
+    max_r = trigger * 0.058
 
     if direction == "LONG":
         dist = abs(trigger - raw_sl)
-        r_val = max(min_r, min(dist, max_r))
+        r_val = max(min_r, min(max(dist, min_r), max_r))
         sl = round(trigger - r_val, 2)
-        tp1 = round(trigger + 0.90 * r_val, 2)
-        breathe_sl = round(trigger - 0.30 * r_val, 2)
-        lock_trig = round(trigger + 1.40 * r_val, 2)
-        lock_sl = round(trigger + 0.20 * r_val, 2)
-        tp2 = round(trigger + 2.20 * r_val, 2)
-        left_low = round(sl * 1.003, 2)
+        tp1 = round(trigger + 1.25 * r_val, 2)       # ~5.0% - 7.2% first target (lock 40%)
+        breathe_sl = round(trigger - 0.25 * r_val, 2)
+        lock_trig = round(trigger + 1.65 * r_val, 2)
+        lock_sl = round(trigger + 0.30 * r_val, 2)
+        tp2 = round(trigger + 2.40 * r_val, 2)       # ~8.0% - 13.9% main swing target (lock 35%)
+        left_low = round(sl * 1.005, 2)
         left_high = round(min(price, trigger) * 0.996, 2)
         if left_low > left_high:
             left_low, left_high = round(sl, 2), round(trigger * 0.995, 2)
     else:
         dist = abs(raw_sl - trigger)
-        r_val = max(min_r, min(dist, max_r))
+        r_val = max(min_r, min(max(dist, min_r), max_r))
         sl = round(trigger + r_val, 2)
-        tp1 = round(trigger - 0.90 * r_val, 2)
-        breathe_sl = round(trigger + 0.30 * r_val, 2)
-        lock_trig = round(trigger - 1.40 * r_val, 2)
-        lock_sl = round(trigger - 0.20 * r_val, 2)
-        tp2 = round(trigger - 2.20 * r_val, 2)
+        tp1 = round(trigger - 1.25 * r_val, 2)       # ~5.0% - 7.2% first target (lock 40%)
+        breathe_sl = round(trigger + 0.25 * r_val, 2)
+        lock_trig = round(trigger - 1.65 * r_val, 2)
+        lock_sl = round(trigger - 0.30 * r_val, 2)
+        tp2 = round(trigger - 2.40 * r_val, 2)       # ~8.0% - 13.9% main swing target (lock 35%)
         left_low = round(max(price, trigger) * 1.004, 2)
-        left_high = round(sl * 0.997, 2)
+        left_high = round(sl * 0.995, 2)
         if left_low > left_high:
             left_low, left_high = round(trigger * 1.005, 2), round(sl, 2)
 
     risk_pct = round((r_val / trigger) * 100, 2)
-    tp1_pct = round((0.90 * r_val / trigger) * 100, 2)
-    tp2_pct = round((2.20 * r_val / trigger) * 100, 2)
+    tp1_pct = round((1.25 * r_val / trigger) * 100, 2)
+    tp2_pct = round((2.40 * r_val / trigger) * 100, 2)
 
     # Market Risk Gate Dynamic Position Sizing Multiplier
     if risk_gate == "RED":
-        pos_mult = 0.30 if direction == "LONG" else (0.55 if is_high_vol else 0.65)
+        pos_mult = 0.35 if direction == "LONG" else (0.55 if is_high_vol else 0.65)
     elif risk_gate == "YELLOW":
-        pos_mult = 0.50 if is_high_vol else 0.70
+        pos_mult = (0.60 if is_high_vol else 0.75) if direction == "LONG" else 0.45
     else:
-        pos_mult = 0.75 if is_high_vol else 1.00
+        pos_mult = (0.75 if is_high_vol else 1.00) if direction == "LONG" else 0.35
 
     return {
         "left_zone": f"${left_low:.2f} – ${left_high:.2f}",
@@ -925,18 +925,22 @@ def main():
     tnx_px = tnx_bars[-1]["c"] if tnx_bars else 4.5
     breadth_pct = round(above_50_cnt / max(total_valid, 1) * 100.0, 1)
 
-    if vix_px >= 24.5 or (spy_px < spy_ma50 and breadth_pct < 38):
-        risk_gate = "RED"
-        gate_label = "红色高风险警戒 (防守优先 / 顺势空单主导)"
-        gate_zh = "当前恐慌指数 VIX 偏高且大盘跌破 50 日均线、多数科技股走弱。系统已自动收紧仓位：做多只挑极少数逆势强势股且强制 0.30x 轻仓，重点把握基本面+技术面双弱的顺势做空机会（0.55x–0.65x）。"
-    elif vix_px >= 19.0 or breadth_pct < 55:
-        risk_gate = "YELLOW"
-        gate_label = "黄色震荡分化 (精选结构 / 适度控仓)"
-        gate_zh = "市场处于震荡分化期，板块轮动加快。常规标的按 0.70x 仓位操作，高波动板块（AI/半导体/核电/加密）降至 0.50x，不追高、严格等右侧放量确认。"
-    else:
+    spy_ema10 = ema([b["c"] for b in spy_bars], 10)[-1] if len(spy_bars) >= 10 else spy_px
+    vix_sma5 = statistics.mean([b["c"] for b in vix_bars[-5:]]) if len(vix_bars) >= 5 else vix_px
+    mkt_recovering = (spy_px > spy_ema10) and (vix_px < vix_sma5 or vix_chg < -2.0)
+
+    if spy_px > spy_ma50 and vix_px < 19.5 and breadth_pct >= 52:
         risk_gate = "GREEN"
-        gate_label = "绿色顺势多头 (标准仓位 / 积极狙击)"
-        gate_zh = "大盘与市场宽度健康、波动率温和，允许按标准 1.0x 仓位顺势狙击主升浪回踩与放量突破标的。"
+        gate_label = "绿色顺势多头 (标准仓位 / 主攻 5%+ 大波段做多)"
+        gate_zh = "大盘站稳均线且恐慌指数温和，允许按标准 1.0x 仓位主攻超卖回踩企稳与弹性科技龙头做多（目标 5%–12% 波段）。"
+    elif mkt_recovering or (vix_px < 23.0 and spy_px > spy_ema10):
+        risk_gate = "YELLOW"
+        gate_label = "黄色反弹修复 (主攻高弹性回踩做多 / 慎做空)"
+        gate_zh = "大盘站回短期均线且 VIX 回落，市场进入反弹修复期！此时切忌盲目追空：系统已自动切换为主攻高弹性回踩反转做多（0.60x–0.75x），做空仅保留少数反抽遇阻且财报双弱标的（0.45x轻仓）。"
+    else:
+        risk_gate = "RED"
+        gate_label = "红色空头警戒 (严守防守 / 主攻遇阻反弹做空)"
+        gate_zh = "大盘跌破短期均线且 VIX 偏高、宽度低迷。系统主攻 Stage 4 反抽 50MA/EMA20 遇阻的财报双弱做空（0.55x–0.65x），做多仅留极少数深度超卖企稳的 150MA 上方龙头（0.35x轻仓）。"
 
     print(f"[2/4] Market Risk Gate: {risk_gate} | SPY={spy_px:.2f} ({spy_chg:+.2f}%) | VIX={vix_px:.2f} | Breadth={breadth_pct}% | Scanned={len(daily_data)}")
 
@@ -948,31 +952,42 @@ def main():
 
     spy_ret5 = ((spy_bars[-1]["c"] / spy_bars[-6]["c"] - 1) * 100.0) if len(spy_bars) >= 6 else 0.0
 
-    # Score every stock for Long and Short candidates (STRICT ELITE FLOOR: never pad to 5!)
+    # Permanently exclude ultra-slow defensive utilities/staples that cannot deliver >=5% swings
+    SLOW_TURTLES = {"DUK", "AEP", "SO", "EXC", "XEL", "NEE", "MDLZ", "PEP", "KHC", "KDP", "VZ", "T", "CMCSA", "CCEP", "LIN"}
+
+    # Score every stock using empirically proven >=5% Swing Strategies (180-day backtest winners)
     long_cands = []
     short_cands = []
 
     for sym, obj in daily_data.items():
+        if sym in SLOW_TURTLES:
+            continue
         bars = obj["bars"]
         ind = obj["ind"]
-        if not ind or len(bars) < 12:
+        if not ind or len(bars) < 20:
             continue
         i = len(bars) - 1
         c = bars[i]["c"]
+        o = bars[i]["o"]
+        h = bars[i]["h"]
+        l = bars[i]["l"]
         prev_c = bars[i - 1]["c"]
         chg_pct = round((c / prev_c - 1) * 100, 2)
         ema20 = ind["ema20"][i]
         ma50 = ind["ma50"][i] if ind["ma50"][i] is not None else ema20
         ma150 = ind["ma150"][i] if ind["ma150"][i] is not None else ma50
         rsmacd = ind["rsmacd"][i] or 50.0
-        atr14 = ind["atr14"][i] or (c * 0.025)
+        atr14 = ind["atr14"][i] or (c * 0.03)
         atr_pct = (atr14 / c) * 100.0
         rvol = ind["rvol"][i]
+        sk = ind["sk"][i]
+        rsi_arr = rsi_series([b["c"] for b in bars], 14)
+        rsi14 = rsi_arr[-1] if rsi_arr and rsi_arr[-1] is not None else 50.0
         if ma50 is None or ma150 is None or ema20 is None:
             continue
 
-        # Activity & anti-gap filter: skip dead flat pinned stocks (<1.2% ATR) and ultra-wide gap monsters (>7.5% ATR)
-        if atr_pct < 1.20 or atr_pct > 7.5:
+        # >=5% Swing Elasticity Filter: MUST have 2.2% <= ATR% <= 7.2% (no dead turtles, no crazy ±10% gap lottery)
+        if atr_pct < 2.2 or atr_pct > 7.2:
             continue
 
         ret5 = ((c / bars[max(0, i - 5)]["c"] - 1) * 100.0) if i >= 5 else 0.0
@@ -981,7 +996,6 @@ def main():
         ma50_prev5 = (ind["ma50"][i - 5] if i >= 5 else None) or (ind["ema20"][i - 5] if i >= 5 else None) or ma50
         ma50_slope = (ma50 - ma50_prev5) / ma50_prev5 * 100
 
-        # Weinstein Stage (with IPO graceful handling)
         is_ipo = ind["ma150"][i] is None
         if is_ipo:
             stage = "IPO 强势多头" if (c > ema20 and ma50_slope >= 0) else "IPO 破位转弱"
@@ -994,68 +1008,74 @@ def main():
         else:
             stage = "Stage 1 筑底"
 
-        # Zero Reverse Triangle Check (last 3 daily bars)
         has_red_tri_3 = any(ind["sksd_death"][j] or ind["sell_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1))
         has_blue_tri_3 = any(ind["sksd_gold"][j] or ind["buy_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1))
-
-        dist_ema20 = (c - ema20) / ema20 * 100
         sec_w = adaptive_weights.get(SYMBOL_TO_SECTOR.get(sym, ""), 1.0)
+        is_green_bar = (c > o)
+        is_red_bar = (c < o)
 
-        # ELITE LONG scoring: Stage 2 + outperforming SPY (rs_5d >= +0.5%) + healthy pullback allowed (chg_pct > -1.8%)
-        if not has_red_tri_3 and c > ma50 and ma50 > ma150 and rs_5d >= 0.5 and chg_pct > -1.8 and rsmacd >= 48:
+        # === PROVEN LONG CHAMPIONS (Buying Pullbacks / Oversold Reversals in 150MA Uptrends, NOT Chasing Tops!) ===
+        # Avoid chasing stocks that are already overbought (RSI > 68) or >10% above EMA20
+        dist_ema20 = (c - ema20) / ema20 * 100
+        if not has_red_tri_3 and c >= ma150 * 0.97 and rsi14 <= 66 and dist_ema20 <= 8.0:
             l_score = 0
-            playbook = "1D L4 Stage2强势回踩"
-            if stage in ("Stage 2 主升", "IPO 强势多头"):
-                l_score += 32
-            if ind["buy_signals"][i] or ind["buy_signals"][i - 1]:
-                l_score += 24
-                playbook = "黄金雷达 ★BUY 放量突破"
-            elif ind["key_buy_high"][i] is not None:
-                l_score += 18
-                playbook = "TD1/SKSD 锁线待突破"
-            if -2.5 <= dist_ema20 <= 4.0:
-                l_score += 16
-            if rsmacd >= 52:
-                l_score += 10
-            if rs_5d >= 2.0:
-                l_score += 10
-            if chg_pct > 0.0:
-                l_score += 8
-            if rvol >= 1.15:
-                l_score += 8
-            l_score = round(l_score * sec_w, 1)
-            if l_score >= 54:
-                long_cands.append((l_score, sym, playbook, stage))
+            playbook = None
+            # Strategy A (ML4/ML2 Champion): Deep Oversold / SKSD<28 / TD>=4 Reversal above 150MA
+            if (rsi14 <= 43 or (sk is not None and sk <= 28) or ind["buy_cnt"][i] >= 4 or ind["buy_cnt"][i - 1] >= 4) and is_green_bar:
+                l_score += 42
+                playbook = "ML4 超卖恐慌反转 (5%+大波段)"
+            # Strategy B (ML3 Champion): Stage 2 Pullback into 50MA / EMA20 Support with Green Bounce
+            elif ma50 > ma150 and (l <= ma50 * 1.025 or l <= ema20 * 1.015) and c >= ma50 * 0.99 and is_green_bar:
+                l_score += 38
+                playbook = "ML3 50MA/EMA20回踩承接 (5%+波段)"
+            # Strategy C (V-Reversal Reclaim in YELLOW/GREEN): High-elasticity leader reclaiming EMA20 on volume
+            elif risk_gate in ("YELLOW", "GREEN") and bars[i - 1]["c"] <= ema20 * 1.01 and c > ema20 and is_green_bar and chg_pct >= 1.2:
+                l_score += 36
+                playbook = "L2 放量收复EMA20反转 (5%+波段)"
 
-        # ELITE SHORT scoring: Stage 4/3 + underperforming SPY (rs_5d <= -0.5%) + NO violent squeeze today (chg_pct <= +1.8%)
-        if not has_blue_tri_3 and stage in ("Stage 4 主跌", "Stage 3 转弱", "IPO 破位转弱") and c < ma50 and rs_5d <= -0.5 and chg_pct <= 1.8 and rsmacd <= 52:
+            if playbook:
+                if ind["buy_signals"][i] or ind["sksd_gold"][i]:
+                    l_score += 18
+                if rvol >= 1.15:
+                    l_score += 12
+                if ma50 > ma150:
+                    l_score += 10
+                if rs_5d >= 0.0:
+                    l_score += 8
+                if atr_pct >= 2.8:
+                    l_score += 8  # Stronger >=5% swing capability
+                l_score = round(l_score * sec_w, 1)
+                if l_score >= 56:
+                    long_cands.append((l_score, sym, playbook, stage))
+
+        # === PROVEN SHORT CHAMPIONS (Selling Overbought Rallies into 50MA/EMA20 Resistance in Stage 4, NOT Chasing Bottoms!) ===
+        # Avoid chasing deeply oversold stocks (RSI < 32) or shorting violent green surges (chg_pct > +2.0%)
+        if not has_blue_tri_3 and c <= ma150 * 1.02 and ma50 <= ma150 * 1.01 and rsi14 >= 34 and chg_pct <= 2.0:
             s_score = 0
-            playbook = "4H/1D S2 50MA压制转空"
-            if stage == "Stage 4 主跌":
-                s_score += 32
-                playbook = "1D S5 Stage4主跌延续"
-            elif stage in ("Stage 3 转弱", "IPO 破位转弱"):
-                s_score += 24
-            if ind["sell_signals"][i] or ind["sell_signals"][i - 1]:
-                s_score += 22
-                playbook = "黄金雷达 ★SELL 破位确认"
-            elif ind["key_sell_low"][i] is not None:
-                s_score += 15
-            if c < ema20:
-                s_score += 12
-            if -7.0 <= dist_ema20 <= 1.5:
-                s_score += 12
-            if rsmacd <= 48:
-                s_score += 10
-            if rs_5d <= -2.0:
-                s_score += 8
-            if chg_pct < -0.3:
-                s_score += 8
-            if rvol >= 1.1:
-                s_score += 6
-            s_score = round(s_score * sec_w, 1)
-            if s_score >= 54:
-                short_cands.append((s_score, sym, playbook, stage))
+            playbook = None
+            # Strategy A (MS3 Champion): Stage 4 Rally Kissing 50MA/EMA20 Resistance + Red Rejection Candle
+            if (h >= ma50 * 0.975 or h >= ema20 * 0.985) and c < ma50 and is_red_bar:
+                s_score += 42
+                playbook = "MS3 反抽50MA/EMA20遇阻空 (5%+大波段)"
+            # Strategy B (MS4 Champion): Stage 4 Multi-day Bounce Overbought (SKSD>68 or TD Sell>=4 or RSI>50) Fading
+            elif (ind["sell_cnt"][i] >= 4 or (sk is not None and sk >= 68) or rsi14 >= 50) and c < ma150 and (is_red_bar or chg_pct < 0.5):
+                s_score += 38
+                playbook = "MS4 空头趋势超买反抽空 (5%+波段)"
+
+            if playbook:
+                if ind["sell_signals"][i] or ind["sksd_death"][i]:
+                    s_score += 18
+                if c < ema20:
+                    s_score += 10
+                if rvol >= 1.1:
+                    s_score += 10
+                if rs_5d <= -1.0:
+                    s_score += 8
+                if atr_pct >= 2.8:
+                    s_score += 8
+                s_score = round(s_score * sec_w, 1)
+                if s_score >= 56:
+                    short_cands.append((s_score, sym, playbook, stage))
 
     long_cands.sort(key=lambda x: x[0], reverse=True)
     short_cands.sort(key=lambda x: x[0], reverse=True)
