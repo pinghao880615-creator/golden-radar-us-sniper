@@ -30,6 +30,6 @@ jobs:
         run: |
           git config user.name "Golden Radar Auto-Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add docs/index.html docs/live_scan_min.json docs/picks_ledger.json index.html live_scan_min.json picks_ledger.json
-          git diff --staged --quiet || git commit -m "chore: auto-update 10-sector real US stock scan ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          git add docs/index.html docs/live_scan_min.json docs/picks_ledger.json docs/daily_briefing.md index.html live_scan_min.json picks_ledger.json daily_briefing.md
+          git diff --staged --quiet || git commit -m "chore: auto-update 15-skill CIO US stock scan ($(date -u +'%Y-%m-%d %H:%M UTC'))"
           git push
