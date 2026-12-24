@@ -187,34 +187,44 @@ def load_orb_config(default_symbols=None):
 def save_orb_config(cfg):
     clean_pos = {}
     for k, v in (cfg.get("positions") or {}).items():
+        if len(clean_pos) >= 15:
+            break
         ks = sanitize_ticker(k)
         if ks and isinstance(v, dict) and v.get("direction") in ("LONG", "SHORT"):
             try:
-                clean_pos[ks] = {
-                    "direction": v["direction"],
-                    "entry": round(float(v["entry"]), 4),
-                    "added_at": str(v.get("added_at") or datetime.datetime.now(tz=MYT).strftime("%m-%d %H:%M MYT")),
-                }
+                ev = float(v["entry"])
+                if 0 < ev < 1_000_000:
+                    clean_pos[ks] = {
+                        "direction": v["direction"],
+                        "entry": round(ev, 4),
+                        "added_at": str(v.get("added_at") or datetime.datetime.now(tz=MYT).strftime("%m-%d %H:%M MYT"))[:32],
+                    }
             except (TypeError, ValueError):
                 pass
     out = {
-        "equity": round(float(cfg.get("equity", DEFAULT_EQUITY)), 2),
-        "risk_pct": round(float(cfg.get("risk_pct", DEFAULT_RISK_PCT)), 2),
+        "equity": round(max(100.0, min(100_000_000.0, float(cfg.get("equity", DEFAULT_EQUITY)))), 2),
+        "risk_pct": round(max(0.1, min(5.0, float(cfg.get("risk_pct", DEFAULT_RISK_PCT)))), 2),
         "apply_risk_gate": bool(cfg.get("apply_risk_gate", True)),
         "push_mode": cfg.get("push_mode") if cfg.get("push_mode") in ("full", "rth") else "full",
         "watchlist": [s for s in (sanitize_ticker(x) for x in cfg.get("watchlist", [])) if s],
         "positions": clean_pos,
         "updated_at": datetime.datetime.now(tz=MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
     }
-    # Deduplicate preserving order
+    # Deduplicate preserving order and enforce safe cap (<= 30 symbols)
     dedup = []
     for s in out["watchlist"]:
-        if s not in dedup:
+        if s not in dedup and len(dedup) < 30:
             dedup.append(s)
     out["watchlist"] = dedup or list(DEFAULT_CORE_WATCHLIST)
     try:
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+        tmp_path = CONFIG_FILE + f".tmp.{os.getpid()}"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False, indent=2)
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, CONFIG_FILE)
     except Exception as e:
         print(f"[ORB] Failed to save config: {e}")
     return out
@@ -895,15 +905,25 @@ def _tg_request(bot_token, method, payload=None, params=None, timeout=15):
         return json.loads(resp.read().decode("utf-8"))
 
 
+def is_telegram_configured(bot_token=None, chat_id=None):
+    token = (bot_token or os.environ.get("TG_BOT_TOKEN") or "").strip()
+    cid = str(chat_id or os.environ.get("TG_CHAT_ID") or "").strip()
+    if not token or not cid or "填入你的" in token or "填入你的" in cid:
+        return False
+    if ":" not in token or not re.fullmatch(r"-?\d+", cid):
+        return False
+    return True
+
+
 def send_telegram(text, bot_token=None, chat_id=None):
-    token = bot_token or os.environ.get("TG_BOT_TOKEN", "")
-    cid = chat_id or os.environ.get("TG_CHAT_ID", "")
+    token = (bot_token or os.environ.get("TG_BOT_TOKEN") or "").strip()
+    cid = str(chat_id or os.environ.get("TG_CHAT_ID") or "").strip()
     print("\a" + text + "\n" + "-" * 45)
-    if not token or not cid or "填入你的" in token:
+    if not is_telegram_configured(token, cid):
         return False
     try:
         _tg_request(token, "sendMessage", payload={
-            "chat_id": str(cid),
+            "chat_id": cid,
             "text": text,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
@@ -920,11 +940,12 @@ class TelegramOrbBot:
       - 推送覆盖：盘前 04:00–09:30 ET + 盘中全天 09:30–16:00 ET + 盘后 16:00–20:00 ET (full 模式)
       - 休市期间低功耗待命，24 小时秒回 /check /pos /sync /list 等全部指令
       - 内置 20 分钟同类警报冷却，防刷屏
+      - 严格校验唯一授权 TG_CHAT_ID，拒绝陌生账号指令并限制并发工作线程上限
     """
 
     def __init__(self, bot_token=None, chat_id=None, poll_interval=20, mtf_interval=90):
-        self.bot_token = bot_token or os.environ.get("TG_BOT_TOKEN", "")
-        self.chat_id = str(chat_id or os.environ.get("TG_CHAT_ID", ""))
+        self.bot_token = (bot_token or os.environ.get("TG_BOT_TOKEN") or "").strip()
+        self.chat_id = str(chat_id or os.environ.get("TG_CHAT_ID") or "").strip()
         self.poll_interval = poll_interval
         self.mtf_interval = mtf_interval
         self.cfg = load_orb_config()
@@ -935,6 +956,7 @@ class TelegramOrbBot:
         self.pre_reset_date = None
         self.close_warned_date = None
         self.last_mtf_scan_ts = 0.0
+        self._cmd_sem = threading.Semaphore(4)
         self._stop = threading.Event()
 
     def _send(self, html_text):
@@ -979,9 +1001,18 @@ class TelegramOrbBot:
             f"• 依据: {ev['note']}{mtf_line}"
         )
 
+    def _run_command_guarded(self, text):
+        if not self._cmd_sem.acquire(blocking=False):
+            self._send("⏳ 上一条诊股指令仍在处理中，请稍候 2 秒再试。")
+            return
+        try:
+            self._handle_command(text)
+        finally:
+            self._cmd_sem.release()
+
     def command_listener_loop(self):
-        if not self.bot_token or not self.chat_id or "填入你的" in self.bot_token:
-            print("[ORB Bot] 未配置 TG_BOT_TOKEN / TG_CHAT_ID，跳过 Telegram 指令监听。")
+        if not is_telegram_configured(self.bot_token, self.chat_id):
+            print("[ORB Bot] 未配置有效的 TG_BOT_TOKEN / TG_CHAT_ID，跳过 Telegram 指令监听。")
             return
         offset = 0
         while not self._stop.is_set():
@@ -1000,10 +1031,13 @@ class TelegramOrbBot:
                     msg = item.get("message") or {}
                     cid = str((msg.get("chat") or {}).get("id", ""))
                     text = (msg.get("text") or "").strip()
-                    if cid != self.chat_id or not text.startswith("/"):
+                    if not text.startswith("/"):
                         continue
-                    # Run command handler in a worker thread so /check never blocks getUpdates
-                    threading.Thread(target=self._handle_command, args=(text,), daemon=True).start()
+                    if cid != self.chat_id:
+                        print(f"[Security] Ignored unauthorized Telegram command from chat_id={cid}")
+                        continue
+                    # Run command handler in a bounded worker thread so /check never blocks getUpdates
+                    threading.Thread(target=self._run_command_guarded, args=(text,), daemon=True).start()
             except Exception as e:
                 print(f"[ORB Bot] getUpdates 异常: {e}")
                 time.sleep(4)

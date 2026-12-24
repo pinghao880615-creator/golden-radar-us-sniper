@@ -1,13 +1,50 @@
-# TradingView Webhook requires port 80 or 443 (HTTPS strongly recommended).
-# Replace `radar.yourdomain.com` with your real domain pointing to your VPS IP,
-# save as /etc/caddy/Caddyfile (or deploy/Caddyfile), and reload Caddy.
-# Caddy automatically provisions & renews free Let's Encrypt HTTPS certificates!
+# Hardened Caddyfile for Google Cloud VPS (Auto HTTPS + DDoS Body Cap + TradingView Official IP Whitelist + Private Dashboard Auth)
+# 1. Replace `radar.yourdomain.com` with your real domain (Cloudflare Orange Cloud Proxy recommended for free L3/L4/L7 DDoS protection!)
+# 2. Generate a password hash for your private dashboard: `caddy hash-password --plaintext 'YourStrongPassword'`
+# 3. Save as /etc/caddy/Caddyfile and run: `sudo systemctl reload caddy`
 
 radar.yourdomain.com {
-    reverse_proxy 127.0.0.1:8787
-}
+    # Strict HTTP Security Headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
 
-# If you don't have a domain yet and want to use http://<VPS_IP>/api/tv-webhook on port 80:
-# :80 {
-#     reverse_proxy 127.0.0.1:8787
-# }
+    # Strict 64KB body cap against payload flood
+    request_body {
+        max_size 64KB
+    }
+
+    # Route 1: TradingView Webhook ONLY (Official TradingView 4 IPs + secret token verified by server.py)
+    @tv_webhook {
+        path /api/tv-webhook
+        method POST
+    }
+    @tv_official_ip {
+        remote_ip 52.89.214.238 34.212.75.30 54.218.53.128 52.32.178.7
+    }
+    handle @tv_webhook {
+        # If using Cloudflare Proxy in front of Caddy, verify TV IPs in Cloudflare WAF Rule instead of remote_ip here
+        # and remove the @tv_official_ip guard below (server.py still strictly validates TV_WEBHOOK_SECRET + rate limits).
+        handle @tv_official_ip {
+            reverse_proxy 127.0.0.1:8787 {
+                header_up X-Forwarded-For {remote_host}
+            }
+        }
+        respond "Forbidden" 403
+    }
+
+    # Route 2: Private Dashboard & Admin API (Protected by HTTP Basic Auth so scanners/bots cannot even load the UI!)
+    handle {
+        # Uncomment after running `caddy hash-password`:
+        # basic_auth * {
+        #     admin $2a$14$REPLACE_WITH_YOUR_CADDY_HASHED_PASSWORD
+        # }
+        reverse_proxy 127.0.0.1:8787 {
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+}

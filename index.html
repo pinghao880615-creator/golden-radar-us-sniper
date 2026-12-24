@@ -638,6 +638,33 @@
       return (n >= 0 ? "+" : "") + n.toFixed(2) + suffix;
     }
 
+    function escHtml(v) {
+      return String(v == null ? "" : v)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    async function authFetch(url, opts = {}) {
+      const headers = Object.assign({}, opts.headers || {});
+      let tok = "";
+      try { tok = sessionStorage.getItem("gr_admin_token") || ""; } catch (_) {}
+      if (tok) headers["X-Admin-Token"] = tok;
+      let res = await fetch(url, Object.assign({}, opts, { headers }));
+      if (res.status === 401) {
+        const entered = window.prompt("🔐 VPS 管理鉴权：请输入 .env 中的 ADMIN_API_TOKEN（仅保存在当前浏览器会话）：");
+        if (entered && entered.trim()) {
+          tok = entered.trim();
+          try { sessionStorage.setItem("gr_admin_token", tok); } catch (_) {}
+          headers["X-Admin-Token"] = tok;
+          res = await fetch(url, Object.assign({}, opts, { headers }));
+        }
+      }
+      return res;
+    }
+
     function renderHeaderAndMarket() {
       const m = DATA.market;
       const badge = document.getElementById("header-gate-badge");
@@ -2137,7 +2164,7 @@
       btn.disabled = true;
       btn.textContent = "⏳ 同步中...";
       try {
-        const res = await fetch("/api/orb/watchlist", {
+        const res = await authFetch("/api/orb/watchlist", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action, symbols, equity, risk_pct: riskPct, apply_risk_gate: useGate })
@@ -2513,7 +2540,7 @@
       const item = MTF_ITEMS.find(x => x.symbol === targetSym);
       const entryVal = Number(document.getElementById("pos-entry").value || (item ? item.price : 0));
       try {
-        const res = await fetch("/api/positions", {
+        const res = await authFetch("/api/positions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action, symbol: targetSym, direction: dir, entry: entryVal })
@@ -2614,7 +2641,7 @@
         return;
       }
       try {
-        const r = await fetch("/api/telegram/test", { method: "POST" });
+        const r = await authFetch("/api/telegram/test", { method: "POST" });
         const j = await r.json();
         msgEl.textContent = (j.ok ? "✅ " : "⚠️ ") + j.message;
       } catch (e) {
@@ -2773,7 +2800,7 @@
         btn.textContent = "扫描中...";
         pill.textContent = "⏳ 已触发实时扫描，约 60 秒自动更新...";
         try {
-          await fetch("/api/refresh", { method: "POST" });
+          await authFetch("/api/refresh", { method: "POST" });
           setTimeout(() => checkLiveStatus(true), 4000);
         } catch (err) {
           btn.disabled = false;

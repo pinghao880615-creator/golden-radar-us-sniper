@@ -5,17 +5,21 @@ ARG INSTALL_MOOMOO=0
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TZ=Asia/Kuala_Lumpur \
+    BIND_HOST=0.0.0.0 \
     PORT=8787
 
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin radar
 
 COPY requirements-vps.txt ./
 RUN if [ "$INSTALL_MOOMOO" = "1" ]; then pip install --no-cache-dir -r requirements-vps.txt; fi
 
-COPY . .
+COPY --chown=radar:radar . .
+
+USER radar
 
 EXPOSE 8787
 
