@@ -516,7 +516,7 @@
         const deepHtml = dr.cio_score ? `
           <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-1.5 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-[var(--border)]">
-              <span class="font-bold text-[var(--foreground)]">🔬 15-Skill 深度投研 · ${dr.cio_rating || ''}</span>
+              <span class="font-bold text-[var(--foreground)]">🔬 全 15-Skill 真实证据链 · ${dr.cio_rating || ''}</span>
               <div class="flex items-center gap-1.5 font-mono">
                 <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--primary)] font-bold">CIO ${dr.cio_score}</span>
                 <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">Alpha P${dr.alpha_pctile ?? 50} (${dr.alpha_tier || 'B'})</span>
@@ -524,10 +524,12 @@
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[var(--muted-foreground)]">
+              <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">1年真实因果回测：</strong>全池 <strong>${p.real_trades_n || 0} 笔</strong> · 胜率 <strong style="color:var(--success)">${p.real_win_rate ?? 0}%</strong> · 均盈 <strong>${fmtSign(p.real_avg_pnl || 0)}</strong> · PF <strong>${p.real_pf ?? 0}</strong> · TP1实测达成 <strong>${p.real_tp1_hit_rate ?? 0}%</strong>（${(p.empirical_bt || {}).stock_note || ''}）</div>
               <div><strong class="text-[var(--foreground)]">产业链：</strong>${sc.layer || p.sector}</div>
               <div><strong class="text-[var(--foreground)]">四维结构：</strong>${s4.wyckoff || p.stage} (20D RS ${s4.rs_20d != null ? (s4.rs_20d >= 0 ? '+' : '') + s4.rs_20d + '%' : '-'})</div>
               <div><strong class="text-[var(--foreground)]">筹码/形态：</strong>60D AVWAP $${s4.avwap_60 || '-'} · OBV${s4.obv_bullish ? '强势' : '偏弱'}${s4.bb_squeeze ? ' · BB挤压' : ''}${s4.vcp_tight ? ' · VCP收缩' : ''}</div>
               <div><strong class="text-[var(--foreground)]">估值/DCF：</strong>${vm.tag || '-'} (${vm.summary || '-'})</div>
+              <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">财报信用/机构：</strong>${(dr.earnings_holders || {}).say_do_label || '-'} · ${(dr.earnings_holders || {}).inst_pct != null ? '机构持股 ' + dr.earnings_holders.inst_pct + '% (' + (dr.earnings_holders.inst_count || '-') + '家)' : '机构持股待补'} · ${(dr.earnings_holders || {}).insider_summary || ''}</div>
               <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">期权GEX：</strong>${dr.gamma_note || '暂无活跃期权链'}</div>
               <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">SEC事件雷达：</strong>${ev.summary || '常规监控'}</div>
             </div>
@@ -556,11 +558,11 @@
               </div>
             </div>
 
-            <!-- Status, Win-Rate & Multiplier strip -->
+            <!-- Status, Real Empirical Backtest & Multiplier strip -->
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-medium text-[var(--foreground)]">${stLabel}</span>
-                ${p.est_win_rate ? `<span class="font-mono font-semibold px-1.5 py-0.5 rounded" style="background:color-mix(in srgb, var(--primary) 15%, transparent); color:var(--primary)">🏆 胜率 ${p.est_win_rate}%</span>` : ''}
+                <span class="font-mono font-semibold px-1.5 py-0.5 rounded" style="background:color-mix(in srgb, var(--primary) 15%, transparent); color:var(--primary)">📊 1年实测 ${p.real_win_rate ?? 0}% · 均盈${fmtSign(p.real_avg_pnl || 0)} (n=${p.real_trades_n || 0})</span>
                 <span>RVOL ${p.rvol}x</span>
                 <span>财报: ${p.next_earnings}</span>
               </div>
@@ -661,15 +663,15 @@
       const rows = [
         ["右侧触发价", `$${p.plan.trigger.toFixed(2)}`, "var(--primary)"],
         ["硬止损 SL (1R)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "var(--error)"],
-        ["呼吸止损 (-0.3R)", `$${p.plan.breathe_sl.toFixed(2)}`, "var(--warning)"],
-        ["1.4R 推稳赚 (+0.2R)", `$${p.plan.lock_sl.toFixed(2)}`, "var(--success)"],
-        ["TP1 (1.25R ≥5%锁40%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "var(--success)"],
-        ["TP2 (2.4R 大波段锁35%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "var(--success)"],
+        ["呼吸止损 (-0.25R)", `$${p.plan.breathe_sl.toFixed(2)}`, "var(--warning)"],
+        ["1.65R 推稳赚 (+0.3R)", `$${p.plan.lock_sl.toFixed(2)}`, "var(--success)"],
+        ["TP1 (1.25R 锁40%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "var(--success)"],
+        ["TP2 (2.4R 锁35%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "var(--success)"],
         ["50MA / 150MA", `$${p.ma50.toFixed(1)} / $${p.ma150.toFixed(1)}`, p.ma50 > p.ma150 ? "var(--success)" : "var(--error)"],
         ["RSMACD 动能", `${p.rsmacd} (${p.rsmacd > 50 ? '强势区' : '弱势区'})`, p.rsmacd > 50 ? "var(--success)" : "var(--error)"],
         ["30m 尾仓追踪线", p.plan.ema20_30m ? `EMA20 $${p.plan.ema20_30m.toFixed(2)}` : "30m EMA20", "var(--foreground)"],
         ["信号有效期", `${p.valid_days || 3}交易日 (至 ${p.valid_until || '-'})`, "var(--warning)"],
-        ["模型预估胜率", `${p.est_win_rate || 70}% (EV +${p.ev_score || 0}%)`, "var(--primary)"],
+        ["战法1年真实回测", `${p.real_win_rate ?? 0}% / ${fmtSign(p.real_avg_pnl || 0)} (n=${p.real_trades_n || 0})`, "var(--primary)"],
         ["动态建议仓位", `${p.plan.pos_mult}x (${DATA.market.risk_gate})`, "var(--foreground)"]
       ];
       document.getElementById("matrix-rows").innerHTML = rows.map(([k, v, col]) => `

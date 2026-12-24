@@ -255,7 +255,7 @@ def fetch_fundamentals(symbol, opener, crumb):
     if crumb:
         url = (
             f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(symbol)}"
-            f"?modules=financialData,defaultKeyStatistics,calendarEvents,summaryDetail,price&crumb={urllib.parse.quote(crumb)}"
+            f"?modules=financialData,defaultKeyStatistics,calendarEvents,summaryDetail,price,earningsHistory,majorHoldersBreakdown,insiderTransactions&crumb={urllib.parse.quote(crumb)}"
         )
         for attempt in range(2):
             try:
@@ -266,6 +266,9 @@ def fetch_fundamentals(symbol, opener, crumb):
                 sd = res.get("summaryDetail", {}) or {}
                 ce = res.get("calendarEvents", {}) or {}
                 pr = res.get("price", {}) or {}
+                eh = (res.get("earningsHistory") or {}).get("history") or []
+                mhb = res.get("majorHoldersBreakdown", {}) or {}
+                itx = (res.get("insiderTransactions") or {}).get("transactions") or []
 
                 def rv(d, k):
                     v = d.get(k)
@@ -275,6 +278,23 @@ def fetch_fundamentals(symbol, opener, crumb):
 
                 earnings_dates = ce.get("earnings", {}).get("earningsDate", []) or []
                 next_earnings_ts = earnings_dates[0].get("raw") if earnings_dates and isinstance(earnings_dates[0], dict) else None
+
+                eh_parsed = []
+                for q in eh:
+                    eh_parsed.append({
+                        "quarter": (q.get("quarter") or {}).get("fmt", "-"),
+                        "actual": rv(q, "epsActual"),
+                        "estimate": rv(q, "epsEstimate"),
+                        "surprise_pct": rv(q, "surprisePercent"),
+                    })
+
+                ins_parsed = []
+                for tx in itx[:12]:
+                    ins_parsed.append({
+                        "date": (tx.get("startDate") or {}).get("fmt", ""),
+                        "text": tx.get("transactionText") or "",
+                        "shares": rv(tx, "shares"),
+                    })
 
                 return {
                     "name": pr.get("shortName") or pr.get("longName") or symbol,
@@ -292,6 +312,11 @@ def fetch_fundamentals(symbol, opener, crumb):
                     "forward_pe": rv(ks, "forwardPE") or rv(sd, "forwardPE"),
                     "ps_ratio": rv(sd, "priceToSalesTrailing12Months"),
                     "next_earnings_ts": next_earnings_ts,
+                    "earnings_history": eh_parsed,
+                    "inst_pct": rv(mhb, "institutionsPercentHeld"),
+                    "insider_pct": rv(mhb, "insidersPercentHeld"),
+                    "inst_count": rv(mhb, "institutionsCount"),
+                    "insider_txns": ins_parsed,
                     "source": "Yahoo Finance",
                 }
             except Exception:
@@ -1139,6 +1164,12 @@ def main():
             for f in concurrent.futures.as_completed(f_ev):
                 event_map[f_ev[f]] = f.result()
 
+    # 100% Real 1-Year Causal Backtest per Playbook & per Stock (Zero Fabricated Win-Rate!)
+    empirical_bt = (
+        skill_engines.run_empirical_playbook_backtest(daily_data, SLOW_TURTLES, rsi_series, build_c_plus_plan)
+        if skill_engines else {"by_playbook": {}, "by_stock": {}}
+    )
+
     def pack_pick(direction, score, sym, playbook, stage):
         obj = daily_data[sym]
         bars = obj["bars"]
@@ -1278,17 +1309,12 @@ def main():
                 f"若期间一直未带量突破 ${plan['trigger']:.2f}，或未触发前先跌破硬止损 ${plan['sl']:.2f}，"
                 f"则本信号自动作废（直接撤单空仓，0亏损），切勿过期沿用旧价！"
             )
-            est_wr = round(min(82.0, 68.0 + (score - 45) * 0.28), 1)
         else:
             expiry_rule = (
                 f"仅在 {valid_days} 个交易日内（截至 {valid_until} 美股收盘）有效："
                 f"若期间一直未有效跌破 ${plan['trigger']:.2f}，或未触发前先反抽涨破硬止损 ${plan['sl']:.2f}，"
                 f"则本信号自动作废（直接撤单空仓，0亏损），切勿过期追空！"
             )
-            est_wr = round(min(80.0, 66.0 + (score - 48) * 0.26 + fw_score * 1.8), 1)
-
-        # Expected Value (EV) composite rank combining win-rate, 2.2R reward potential, and fundamental weakness (for shorts)
-        ev_score = round((est_wr / 100.0) * plan["tp2_pct"] - (1.0 - est_wr / 100.0) * plan["risk_pct"], 2)
 
         pick_obj = {
             "symbol": sym,
@@ -1299,8 +1325,12 @@ def main():
             "stage": stage,
             "status": status,
             "score": score,
-            "est_win_rate": est_wr,
-            "ev_score": ev_score,
+            "real_win_rate": 0.0,
+            "real_avg_pnl": 0.0,
+            "real_pf": 0.0,
+            "real_trades_n": 0,
+            "est_win_rate": 0.0,
+            "ev_score": 0.0,
             "timeframe": tf_label,
             "valid_days": valid_days,
             "valid_until": valid_until,
@@ -1323,7 +1353,7 @@ def main():
             "chart": chart_bars,
         }
 
-        # Multi-Skill CIO Deep Research & P0-P4 Risk-First Veto Gate
+        # Multi-Skill CIO Deep Research & P0-P4 Risk-First Veto Gate (100% Real Empirical Stats)
         if skill_engines:
             s4 = skill_engines.compute_structure_4d(bars, ind, spy_bars)
             sc_info = skill_engines.get_supply_chain_info(sym, sector)
@@ -1331,8 +1361,12 @@ def main():
             ev_radar = event_map.get(sym)
             opt_flow = opt_map.get(sym)
             val_mos = skill_engines.compute_valuation_mos(fund, c, tnx_px, is_hv)
+            eh_info = skill_engines.summarize_earnings_and_holders(fund)
+            pb_bt_stats = empirical_bt["by_playbook"].get(playbook)
+            stock_bt_stats = empirical_bt["by_stock"].get((sym, direction))
             passed, veto_reason, _ = skill_engines.cio_evaluate_pick(
                 pick_obj, s4, alpha_info, ev_radar, opt_flow, val_mos, sc_info,
+                eh_info, pb_bt_stats, stock_bt_stats,
                 risk_gate, cross_market.get("regime", "ROTATION_DIVERGENCE"),
             )
             if not passed:
@@ -1345,7 +1379,7 @@ def main():
         p = pack_pick("LONG", sc, sym, pb, st)
         if p:
             final_longs.append(p)
-    final_longs.sort(key=lambda x: (x.get("cio_score", x["score"]), x["est_win_rate"], x["ev_score"]), reverse=True)
+    final_longs.sort(key=lambda x: (x.get("cio_score", x["score"]), x.get("real_avg_pnl", 0.0), x.get("real_win_rate", 0.0)), reverse=True)
     final_longs = final_longs[:5]
 
     final_shorts = []
@@ -1353,7 +1387,7 @@ def main():
         p = pack_pick("SHORT", sc, sym, pb, st)
         if p:
             final_shorts.append(p)
-    final_shorts.sort(key=lambda x: (x.get("cio_score", x["score"]), x["est_win_rate"], x["ev_score"]), reverse=True)
+    final_shorts.sort(key=lambda x: (x.get("cio_score", x["score"]), x.get("real_avg_pnl", 0.0), x.get("real_win_rate", 0.0)), reverse=True)
     final_shorts = final_shorts[:5]
 
     # CIO Daily Top 2-5 Elite Selection (combined LONG/SHORT, TP1 >= 3.5-5%+, sector diversity <= 2)
@@ -1410,7 +1444,7 @@ def main():
     output = {
         "generated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
         "generated_at_myt": now_myt.strftime("%Y-%m-%d %H:%M MYT"),
-        "data_source": "Yahoo Finance RTH + Live Options Chain GEX + Official SEC EDGAR 10-K/10-Q/8-K/Form4 (15-Skill Engine)",
+        "data_source": "Yahoo Finance RTH + Live Options Chain GEX + Quarterly Earnings + Official SEC EDGAR 10-K/10-Q/8-K/Form4 (100% Real Empirical Backtest)",
         "market_date": mkt_date,
         "universe_count": len(daily_data),
         "sector_count": len(SECTOR_UNIVERSE),
@@ -1427,6 +1461,7 @@ def main():
         },
         "cross_market": {k: v for k, v in cross_market.items() if k != "dynamic_macro_events"},
         "basket_risk": basket_risk,
+        "playbook_backtest": empirical_bt.get("by_playbook", {}),
         "backtest": bt,
         "sectors": sector_stats,
         "elite_picks": elite_picks,
