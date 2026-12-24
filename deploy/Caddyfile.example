@@ -1,0 +1,13 @@
+# TradingView Webhook requires port 80 or 443 (HTTPS strongly recommended).
+# Replace `radar.yourdomain.com` with your real domain pointing to your VPS IP,
+# save as /etc/caddy/Caddyfile (or deploy/Caddyfile), and reload Caddy.
+# Caddy automatically provisions & renews free Let's Encrypt HTTPS certificates!
+
+radar.yourdomain.com {
+    reverse_proxy 127.0.0.1:8787
+}
+
+# If you don't have a domain yet and want to use http://<VPS_IP>/api/tv-webhook on port 80:
+# :80 {
+#     reverse_proxy 127.0.0.1:8787
+# }

@@ -7,9 +7,11 @@
   - 内置每日定时调度器: 每个美股交易日 05:15 MYT (美股收盘后) 与 21:00 MYT (盘前) 自动抓取最新真实数据
 """
 import datetime
+import hmac
 import http.server
 import json
 import os
+import re
 import socketserver
 import subprocess
 import sys
@@ -26,6 +28,11 @@ try:
     import mtf_trend_engine
 except ImportError:
     mtf_trend_engine = None
+
+try:
+    import market_data_provider
+except ImportError:
+    market_data_provider = None
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "live_scan_min.json")
@@ -49,6 +56,148 @@ orb_cache = {
     "data": None,
     "ts": 0.0,
 }
+
+tv_webhook_lock = threading.Lock()
+tv_webhook_events = []
+TV_WEBHOOK_MAX_EVENTS = 50
+
+
+def _sanitize_tv_symbol(raw_sym):
+    s = str(raw_sym or "").strip().upper()
+    if ":" in s:
+        s = s.split(":")[-1]
+    s = re.sub(r"[^A-Z0-9.\-]", "", s)
+    if orb_radar:
+        return orb_radar.sanitize_ticker(s) or s[:10]
+    return s[:10]
+
+
+def _parse_tv_payload(raw_text):
+    """Accept either structured JSON payload or plain-text TradingView alert message."""
+    txt = (raw_text or "").strip()
+    data = {}
+    if txt.startswith("{"):
+        try:
+            obj = json.loads(txt)
+            if isinstance(obj, dict):
+                data = obj
+        except Exception:
+            data = {}
+    if not data:
+        # Plain text fallback e.g. "NASDAQ:TSLA 触发 ORB 做空信号 @ 395.2"
+        sym_m = re.search(r"\b(?:[A-Z]+:)?([A-Z]{1,5}(?:\.[A-Z])?)\b", txt.upper())
+        up = txt.upper()
+        action = "SHORT" if any(k in up for k in ("SHORT", "SELL", "做空", "跌破", "空头")) else (
+            "LONG" if any(k in up for k in ("LONG", "BUY", "做多", "突破", "多头")) else "ALERT"
+        )
+        data = {
+            "symbol": sym_m.group(1) if sym_m else "",
+            "action": action,
+            "signal": txt[:140] or "TradingView Alert",
+        }
+    sym = _sanitize_tv_symbol(data.get("symbol") or data.get("ticker") or "")
+    action = str(data.get("action") or data.get("side") or "ALERT").strip().upper()
+    if action in ("BUY", "做多"):
+        action = "LONG"
+    elif action in ("SELL", "做空"):
+        action = "SHORT"
+    elif action not in ("LONG", "SHORT", "EXIT", "ALERT"):
+        action = "ALERT"
+
+    def _flt(v):
+        try:
+            return round(float(v), 4) if v not in (None, "", "NaN", "na") else None
+        except (TypeError, ValueError):
+            return None
+
+    return {
+        "secret": str(data.get("secret") or data.get("token") or "").strip(),
+        "symbol": sym,
+        "action": action,
+        "signal": str(data.get("signal") or data.get("message") or f"TV {action}").strip()[:140],
+        "tf": str(data.get("tf") or data.get("timeframe") or "5m").strip()[:16],
+        "price": _flt(data.get("price") or data.get("close")),
+        "sl": _flt(data.get("sl") or data.get("stop")),
+        "tp1": _flt(data.get("tp1") or data.get("target")),
+        "qty": int(data["qty"]) if str(data.get("qty") or "").isdigit() else None,
+        "adr_pct": _flt(data.get("adr_pct")),
+        "avwap": _flt(data.get("avwap")),
+    }
+
+
+def _process_tv_webhook_async(ev):
+    """Run live 7-TF + 5 Champion triage on TradingView alert and push immediately to Telegram."""
+    sym = ev.get("symbol")
+    action = ev.get("action", "ALERT")
+    mtf = None
+    if sym and mtf_trend_engine:
+        try:
+            ctx = orb_radar.load_golden_radar_context() if orb_radar else {"picks_map": {}}
+            mtf = mtf_trend_engine.analyze_symbol_mtf(sym, daily_bias=ctx["picks_map"].get(sym))
+            if mtf and mtf.get("error"):
+                mtf = None
+        except Exception as e:
+            ev["triage_error"] = str(e)
+
+    # Compose instant Telegram alert combining TV 0-latency trigger + 7-TF Champion anti-trap check
+    dir_icon = "🟢 做多" if action == "LONG" else ("🔴 做空" if action == "SHORT" else "⚡ 提醒")
+    px_str = f"${ev['price']:.2f}" if ev.get("price") else (f"${mtf['price']:.2f}" if mtf else "-")
+    lines = [
+        f"⚡ <b>TradingView 0延迟实时警报 · {sym or '市场'}</b> ({dir_icon})",
+        f"📌 信号: <b>{ev.get('signal')}</b> | 周期: <code>{ev.get('tf')}</code> | 触发价: <b>{px_str}</b>",
+    ]
+    if ev.get("sl") or ev.get("tp1"):
+        tv_bits = []
+        if ev.get("sl"):
+            tv_bits.append(f"TV止损 ${ev['sl']:.2f}")
+        if ev.get("tp1"):
+            tv_bits.append(f"2R目标 ${ev['tp1']:.2f}")
+        if ev.get("qty"):
+            tv_bits.append(f"建议 {ev['qty']}股")
+        lines.append("📐 " + " | ".join(tv_bits))
+
+    if mtf:
+        side_key = "LONG" if action == "LONG" else "SHORT"
+        rev_key = "for_long" if action == "LONG" else "for_short"
+        rev = (mtf.get("reversals") or {}).get(rev_key) or {}
+        st = (mtf.get("stops") or {}).get(side_key) or {}
+        ch = mtf.get("champion") or {}
+        av = ch.get("avwap") or {}
+        src_badge = "⚡Moomoo实时" if mtf.get("data_source") == "MOOMOO_OPEND" else "Yahoo"
+
+        ev["mtf_pred"] = mtf.get("pred_zh")
+        ev["risk_score"] = rev.get("risk_score")
+        ev["risk_badge"] = rev.get("badge")
+        ev["sl1"] = (st.get("sl1") or {}).get("price")
+        ev["sl2"] = (st.get("sl2") or {}).get("price")
+        ev["data_source"] = mtf.get("data_source")
+
+        lines.append(f"🔮 <b>7周期共振体检 ({src_badge}):</b> {mtf.get('pred_zh')} ({mtf.get('bull_5')}多/{mtf.get('bear_5')}空)")
+        lines.append(f"🌡️ <b>防反走风险:</b> {rev.get('badge', '-')} (风险分 {rev.get('risk_score', 0)}/100)")
+        if st.get("sl1") and st.get("sl2") and st.get("sl3"):
+            lines.append(
+                f"🛡️ <b>三级止损:</b> SL1 <code>${st['sl1']['price']:.2f}</code> ({st['sl1'].get('adr_grade','')}) | "
+                f"SL2 <code>${st['sl2']['price']:.2f}</code> | 底线 <code>${st['sl3']['price']:.2f}</code>"
+            )
+        lines.append(
+            f"🏆 <b>冠军指标:</b> ADR20 {ch.get('adr20_pct', '-')}% | "
+            f"昨收AVWAP ${av.get('prev_close', '-')} | Kell: {ch.get('kell_phase', '-')} | "
+            f"15m量价 {ch.get('vol_demand_15m', '-')}x"
+        )
+        if rev.get("reasons"):
+            lines.append("⚠️ " + "；".join(rev["reasons"][:2]))
+        lines.append(f"💡 {mtf.get('verdict_zh', '')}")
+
+    lines.append(f"🕒 {ev.get('received_at_myt')} · 查全周期: <code>/check {sym}</code>")
+    sent = False
+    if orb_radar:
+        try:
+            sent = orb_radar.send_telegram("\n".join(lines))
+        except Exception as e:
+            ev["tg_error"] = str(e)
+    with tv_webhook_lock:
+        ev["triage_done"] = True
+        ev["telegram_sent"] = bool(sent)
 
 
 def get_live_orb(force=False, include_golden_picks=False):
@@ -197,6 +346,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     }
                 except Exception:
                     pass
+            prov = market_data_provider.get_provider_status() if market_data_provider else {"active_provider": "YAHOO", "active_label": "🌐 Yahoo Finance"}
             self._send_json({
                 "mode": "LIVE_AUTO_SERVER",
                 "scanning": scan_state["scanning"],
@@ -206,7 +356,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "orb_enabled": orb_radar is not None,
                 "mtf_enabled": mtf_trend_engine is not None,
                 "telegram_configured": bool(os.environ.get("TG_BOT_TOKEN") and os.environ.get("TG_CHAT_ID")),
+                "data_provider": prov,
+                "tv_webhook_enabled": True,
+                "tv_webhook_secret_set": bool((os.environ.get("TV_WEBHOOK_SECRET") or "").strip()),
+                "tv_webhook_count": len(tv_webhook_events),
                 **data_meta,
+            })
+        elif path == "/api/data-source":
+            prov = market_data_provider.get_provider_status() if market_data_provider else {"active_provider": "YAHOO", "active_label": "🌐 Yahoo Finance"}
+            self._send_json({
+                **prov,
+                "tv_webhook_enabled": True,
+                "tv_webhook_secret_set": bool((os.environ.get("TV_WEBHOOK_SECRET") or "").strip()),
+                "tv_webhook_path": "/api/tv-webhook",
+                "tv_webhook_count": len(tv_webhook_events),
+            })
+        elif path == "/api/tv-webhook/recent":
+            with tv_webhook_lock:
+                recent = list(reversed(tv_webhook_events[-30:]))
+            self._send_json({
+                "count": len(tv_webhook_events),
+                "secret_set": bool((os.environ.get("TV_WEBHOOK_SECRET") or "").strip()),
+                "items": recent,
             })
         elif path == "/api/orb":
             if not orb_radar:
@@ -248,16 +419,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             self._send_json({"error": "Not found"}, 404)
 
-    def _read_json_body(self):
+    def _read_raw_body(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
         if length <= 0 or length > 65536:
+            return ""
+        return self.rfile.read(length).decode("utf-8", errors="replace")
+
+    def _read_json_body(self):
+        raw = self._read_raw_body()
+        if not raw:
             return {}
-        raw = self.rfile.read(length)
         try:
-            obj = json.loads(raw.decode("utf-8"))
+            obj = json.loads(raw)
             return obj if isinstance(obj, dict) else {}
         except Exception:
             return {}
@@ -266,10 +442,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/refresh":
             if scan_state["scanning"]:
-                self._send_json({"started": False, "scanning": True, "message": "正在抓取 10 大板块实时真实数据，请稍候约 60 秒..."})
+                self._send_json({"started": False, "scanning": True, "message": "正在抓取 11 大板块实时真实数据，请稍候约 60 秒..."})
             else:
                 threading.Thread(target=run_live_scan, args=("manual_button",), daemon=True).start()
-                self._send_json({"started": True, "scanning": True, "message": "已启动实时全市场扫描（10大板块真实行情+财报排雷），约 60 秒后自动刷新页面！"})
+                self._send_json({"started": True, "scanning": True, "message": "已启动实时全市场扫描（11大板块含医疗/生物科技+财报排雷），约 60 秒后自动刷新页面！"})
+        elif path == "/api/tv-webhook":
+            raw_text = self._read_raw_body()
+            parsed = _parse_tv_payload(raw_text)
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            req_token = (qs.get("token") or [""])[0].strip() or parsed.get("secret", "")
+            expected_secret = (os.environ.get("TV_WEBHOOK_SECRET") or "").strip()
+            if expected_secret and not hmac.compare_digest(req_token, expected_secret):
+                self._send_json({"ok": False, "error": "Invalid webhook secret/token"}, 403)
+                return
+            ev = {
+                "id": f"tv_{int(time.time() * 1000)}",
+                "received_at_myt": now_myt().strftime("%Y-%m-%d %H:%M:%S MYT"),
+                "symbol": parsed["symbol"],
+                "action": parsed["action"],
+                "signal": parsed["signal"],
+                "tf": parsed["tf"],
+                "price": parsed["price"],
+                "sl": parsed["sl"],
+                "tp1": parsed["tp1"],
+                "qty": parsed["qty"],
+                "adr_pct": parsed["adr_pct"],
+                "avwap": parsed["avwap"],
+                "triage_done": False,
+                "telegram_sent": False,
+            }
+            with tv_webhook_lock:
+                tv_webhook_events.append(ev)
+                if len(tv_webhook_events) > TV_WEBHOOK_MAX_EVENTS:
+                    del tv_webhook_events[:-TV_WEBHOOK_MAX_EVENTS]
+            threading.Thread(target=_process_tv_webhook_async, args=(ev,), daemon=True).start()
+            self._send_json({
+                "ok": True,
+                "accepted": True,
+                "id": ev["id"],
+                "symbol": ev["symbol"],
+                "action": ev["action"],
+                "triage": "queued",
+            })
         elif path == "/api/orb/refresh":
             if not orb_radar:
                 self._send_json({"error": "orb_radar module missing"}, 501)

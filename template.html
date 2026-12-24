@@ -119,7 +119,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <select id="sector-filter" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">
-            <option value="ALL">全部 10 大板块</option>
+            <option value="ALL">全部 11 大板块（含医疗）</option>
           </select>
           <input id="search-input" type="text" placeholder="搜索代码或名称..." class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] w-36 sm:w-44" />
         </div>
@@ -265,7 +265,7 @@
           <div id="bt-extra" class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[var(--border)] text-xs"></div>
         </div>
         <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-          <h3 class="text-sm font-bold">10 大美股主题板块实时强弱热力</h3>
+          <h3 class="text-sm font-bold">11 大美股主题板块实时强弱热力（含医疗 / 生物科技）</h3>
           <div id="sector-heatmap" class="space-y-2 text-xs"></div>
         </div>
       </div>
@@ -460,30 +460,40 @@
       <!-- Watchlist ORB Signal Cards -->
       <div id="orb-cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
 
-      <!-- Fixed TradingView Pine Script v5 + Telegram Bot Quick Guide -->
+      <!-- Fixed TradingView Pine Script v5 + VPS 24h / Moomoo / Webhook Guide -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-bold">📺 TradingView Pine Script v5（已修复二次入场限制 + RTH VWAP 对齐）</h3>
-              <p class="text-xs text-[var(--muted-foreground)]">已同步保存至仓库 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">pine/orb_dual_radar_v5.pine</code>，在 5m 图表粘贴即可使用</p>
+              <h3 class="text-sm font-bold">📺 TradingView 冠军版 Pine Script v5（含 0延迟 Webhook JSON 自动推送）</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">仓库源码 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">pine/orb_dual_radar_v5.pine</code> · 贴入 5m 图表，创建警报选「任何 alert() 函数调用」即可秒推 VPS → Telegram</p>
             </div>
             <button id="orb-copy-pine-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
               📋 一键复制 Pine Script
             </button>
           </div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div class="space-y-0.5">
+              <div class="font-semibold text-[var(--foreground)]">⚡ TradingView 0延迟 Webhook 接收接口：<code id="tv-webhook-url" class="text-[var(--primary)]">/api/tv-webhook</code></div>
+              <div class="text-[var(--muted-foreground)]">收到 TV 警报后，VPS 自动并发运行 <strong>7周期 + 5大冠军防反走体检 + SL1/SL2/SL3 止损</strong> 并秒推 Telegram</div>
+            </div>
+            <span id="tv-webhook-badge" class="font-mono text-[11px] px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">就绪</span>
+          </div>
           <details class="text-xs">
-            <summary class="cursor-pointer text-[var(--primary)] font-medium select-none">展开查看完整 Pine Script v5 修复版源码</summary>
+            <summary class="cursor-pointer text-[var(--primary)] font-medium select-none">展开查看完整 Pine Script v5 冠军 Webhook 版源码</summary>
             <pre id="orb-pine-code" class="mt-2 p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] overflow-x-auto max-h-72 text-[11px] font-mono leading-relaxed"></pre>
           </details>
         </div>
 
         <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5 text-xs leading-relaxed">
-          <h3 class="text-sm font-bold">🤖 Telegram 全时段 24h 推送 & 持仓防轧空盯盘</h3>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold">☁️ VPS 24h 挂机 · Moomoo OpenD + Telegram</h3>
+            <span id="orb-provider-badge" class="font-mono text-[11px] px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--primary)]">🌐 Yahoo 准实时</span>
+          </div>
           <div class="space-y-1.5 text-[var(--muted-foreground)]">
-            <p><strong class="text-[var(--foreground)]">① 零依赖一键启动：</strong>复制 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">.env.example</code> 为 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">.env</code> 并填入 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">TG_BOT_TOKEN</code> 与 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">TG_CHAT_ID</code>，运行 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">./run_24h_radar.sh</code> 即可同时开启网页 + 全时段 Telegram 监控。</p>
-            <p><strong class="text-[var(--foreground)]">② 全时段覆盖：</strong>默认 <strong>04:00–20:00 ET（盘前 + 盘中全天 + 盘后）</strong>自动推送 ORB 突破、7周期强共振与持仓防反弹/止损警报；休市期间 <strong>24 小时秒回</strong> <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/check TSLA</code> 查走势与三级止损！</p>
-            <p><strong class="text-[var(--foreground)]">③ 手机核心指令：</strong><code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/check 代码</code>（7周期诊股）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/pos SHORT TSLA 395</code>（持仓防暴涨盯盘）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/close TSLA</code>、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/sync</code>（导入今日精选）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/mode full|rth</code>。</p>
+            <p><strong class="text-[var(--foreground)]">① VPS 24h 永不关机部署：</strong>在 Ubuntu VPS（$4–$6/月）运行 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">sudo bash deploy/install_vps.sh</code> 或 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">docker compose up -d</code>，自动注册开机自启与崩溃重启，电脑可随时关机。</p>
+            <p><strong class="text-[var(--foreground)]">② Moomoo OpenD 毫秒实时源：</strong>在 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">.env</code> 开启 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">MOOMOO_ENABLED=1</code> 即可优先接入 Moomoo 实时 LV1/LV2 + <strong>24h 美股夜盘</strong>，断线自动无感降级 Yahoo。</p>
+            <p><strong class="text-[var(--foreground)]">③ 手机 24h Telegram 指令：</strong><code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/check TSLA</code>（7周期诊股与三级止损）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/pos SHORT TSLA 395</code>（防暴涨盯盘）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/sync</code>、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/mode full|rth</code>。</p>
           </div>
         </div>
       </div>
@@ -650,7 +660,7 @@
 
       const tStr = DATA.generated_at_myt || DATA.generated_at_utc;
       document.getElementById("header-meta").textContent =
-        `15-Skill CIO 实时投研引擎（基准日 ${DATA.market_date} 美股收盘）· 覆盖 10 大主题 ${DATA.universe_count} 只美股 · 最新同步：${tStr} · 每日 05:30 & 21:30 MYT 自动更新`;
+        `15-Skill CIO 实时投研引擎（基准日 ${DATA.market_date} 美股收盘）· 覆盖 ${DATA.sector_count || 11} 大主题 ${DATA.universe_count} 只美股（含医疗/生物科技）· 最新同步：${tStr} · 每日 05:30 & 21:30 MYT 自动更新`;
 
       const kpis = [
         { label: "标普 SPY", val: `$${m.spy.price.toFixed(2)}`, sub: `${fmtSign(m.spy.chg)} · 20EMA $${(m.spy.ema20 || m.spy.ma50).toFixed(1)}`, good: m.spy.chg >= 0 },
@@ -2691,6 +2701,21 @@
           tgBadge.textContent = st.telegram_configured ? "🟢 Telegram 24h 机器人在线" : "🟡 Telegram 未配置 (.env)";
           tgBadge.style.color = st.telegram_configured ? "var(--success)" : "var(--warning)";
         }
+        const provBadge = document.getElementById("orb-provider-badge");
+        if (provBadge && st.data_provider) {
+          provBadge.textContent = st.data_provider.active_label || "🌐 Yahoo 准实时";
+          provBadge.style.color = st.data_provider.active_provider === "MOOMOO_OPEND" ? "var(--success)" : "var(--primary)";
+        }
+        const whUrl = document.getElementById("tv-webhook-url");
+        if (whUrl && location.origin && location.protocol.startsWith("http")) {
+          whUrl.textContent = location.origin + "/api/tv-webhook";
+        }
+        const whBadge = document.getElementById("tv-webhook-badge");
+        if (whBadge) {
+          whBadge.textContent = st.tv_webhook_enabled
+            ? `🟢 Webhook 在线 · 已收 ${st.tv_webhook_count || 0} 条${st.tv_webhook_secret_set ? " (已加密)" : ""}`
+            : "⚪ 静态模式";
+        }
         if (!wasLive && st.orb_enabled) orbFetchLive(false);
         if (!wasLive) {
           fetch("/api/positions?t=" + Date.now(), { cache: "no-store" })
@@ -2699,7 +2724,7 @@
             .catch(() => {});
         }
         if (st.scanning) {
-          pill.textContent = "⏳ 正在全网抓取 10 大板块真实行情...";
+          pill.textContent = "⏳ 正在全网抓取 11 大板块真实行情...";
           btn.disabled = true;
           btn.textContent = "扫描中...";
           setTimeout(() => checkLiveStatus(true), 4000);

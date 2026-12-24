@@ -34,15 +34,15 @@ try:
 except ImportError:
     skill_engines = None
 
-# 严格覆盖用户指定的 10 大美股主题板块（240+ 只核心标的 + 新上市热门 IPO）
+# 严格覆盖用户指定的 11 大美股主题板块（~300 只核心标的 + 新上市热门 IPO）
 SECTOR_UNIVERSE = {
     "Nasdaq 100": [
-        "AMZN", "TSLA", "COST", "PEP", "AMGN", "GILD", "LIN", "BKNG", "ISRG",
-        "REGN", "VRTX", "ABNB", "MELI", "SBUX", "MDLZ", "ADP", "CTAS", "MAR",
+        "AMZN", "TSLA", "COST", "PEP", "LIN", "BKNG",
+        "ABNB", "MELI", "SBUX", "MDLZ", "ADP", "CTAS", "MAR",
         "ORLY", "MNST", "CSX", "PCAR", "CPRT", "PAYX", "ROST", "ODFL", "FAST",
-        "KDP", "AEP", "EXC", "XEL", "EA", "TTWO", "LULU", "IDXX", "DXCM",
-        "BIIB", "BKR", "FANG", "CCEP", "KHC", "DLTR", "WBD", "CTSH", "VRSK",
-        "AZN", "PDD", "JD", "BIDU", "NTES", "GEHC", "CDW", "AXON", "DASH", "TTD",
+        "KDP", "AEP", "EXC", "XEL", "EA", "TTWO", "LULU",
+        "BKR", "FANG", "CCEP", "KHC", "DLTR", "WBD", "CTSH", "VRSK",
+        "PDD", "JD", "BIDU", "NTES", "CDW", "AXON", "DASH", "TTD",
     ],
     "AI / 算力": [
         "NVDA", "PLTR", "SMCI", "APP", "NBIS", "ALAB", "ANT", "CBRS", "CRWV",
@@ -80,6 +80,13 @@ SECTOR_UNIVERSE = {
         "UUUU", "NXE", "DNN", "LEU", "BWXT", "ETN", "PWR", "NEE", "SO",
         "DUK", "TLN", "BE", "FLNC",
     ],
+    "医疗 / 生物科技": [
+        "LLY", "NVO", "UNH", "ISRG", "ABBV", "JNJ", "MRK", "TMO", "DHR",
+        "ABT", "SYK", "BSX", "AMGN", "GILD", "REGN", "VRTX", "AZN", "EW",
+        "MDT", "ELV", "HCA", "IDXX", "DXCM", "GEHC", "PODD", "BIIB",
+        "HIMS", "ALNY", "ARGX", "NTRA", "TMDX", "VKTX", "CRSP", "MRNA",
+        "EXAS", "OSCR", "NBIX", "BMRN",
+    ],
     "虚拟货币相关": [
         "COIN", "MSTR", "MARA", "RIOT", "CLSK", "HUT", "IREN", "CORZ", "CIFR",
         "WULF", "HOOD", "XYZ", "PYPL", "FIGR", "BTBT", "BTDR", "BITF", "HIVE",
@@ -97,6 +104,7 @@ HIGH_VOL_TICKERS = {
     "SMR", "PLTR", "APP", "TSLA", "NVDA", "MU", "AMD", "NBIS", "ANT", "CBRS",
     "CRWV", "APLD", "AAOI", "FIGR", "FIG", "SKHY", "TEM", "IONQ", "RGTI",
     "QBTS", "SOUN", "NNE", "CORZ", "CIFR", "ALAB", "CRDO",
+    "HIMS", "VKTX", "TMDX", "CRSP", "NTRA", "MRNA", "OSCR",
 }
 
 SYMBOL_TO_SECTOR = {}

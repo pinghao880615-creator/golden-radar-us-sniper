@@ -17,6 +17,11 @@ import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
+try:
+    import market_data_provider
+except ImportError:
+    market_data_provider = None
+
 ET = ZoneInfo("America/New_York")
 MYT = ZoneInfo("Asia/Kuala_Lumpur")
 
@@ -132,6 +137,10 @@ def _rma_atr(bars, n=14):
 
 
 def fetch_yahoo_bars(symbol, range_str, interval, include_prepost=False):
+    if market_data_provider is not None:
+        return market_data_provider.fetch_kline_bars(
+            symbol, range_str=range_str, interval=interval, include_prepost=include_prepost
+        )
     pre = "true" if include_prepost else "false"
     url = (
         f"https://query1.finance.yahoo.com/v8/finance/chart/"
@@ -1163,6 +1172,7 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
     return {
         "symbol": sym,
         "error": None,
+        "data_source": r_5m.get("source") or r_1d.get("source") or "YAHOO",
         "updated_at_myt": datetime.datetime.now(tz=MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
         "price": round(price, 2),
         "chg_pct": chg_pct,

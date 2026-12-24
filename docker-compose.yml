@@ -1,0 +1,48 @@
+services:
+  golden-radar:
+    build:
+      context: .
+      args:
+        # Set INSTALL_MOOMOO=1 if you connect this VPS to Moomoo OpenD for millisecond real-time/24h quotes
+        INSTALL_MOOMOO: ${INSTALL_MOOMOO:-0}
+    container_name: golden-radar-24h
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=8787
+      - TZ=Asia/Kuala_Lumpur
+    ports:
+      - "8787:8787"
+    volumes:
+      # Persist watchlist, active /pos positions, and ledger across container restarts
+      - ./watchlist_config.json:/app/watchlist_config.json
+      - ./picks_ledger.json:/app/picks_ledger.json
+    extra_hosts:
+      # Allows reaching host-level Moomoo OpenD via MOOMOO_HOST=host.docker.internal
+      - "host.docker.internal:host-gateway"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional: Automatic HTTPS reverse proxy for TradingView Webhooks (TradingView requires port 80 or 443)
+  # Uncomment below after pointing your domain DNS A-record to this VPS IP and creating deploy/Caddyfile:
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: golden-radar-caddy
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - golden-radar
+
+# volumes:
+#   caddy_data:
+#   caddy_config:

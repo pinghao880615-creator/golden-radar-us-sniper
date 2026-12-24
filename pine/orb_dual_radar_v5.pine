@@ -14,6 +14,7 @@ rrRatio       = input.float(2.0, "参考止盈盈亏比 (R:R)", minval=1.0, step
 rthVwapOnly   = input.bool(true, "VWAP 从美东 09:30 RTH 重置 (与 Python 雷达严格对齐)")
 showEmas      = input.bool(true, "显示冠军 EMA 9 / EMA 21")
 showPrevAvwap = input.bool(true, "显示昨收 Anchored VWAP (Brian Shannon / Lance Breitstein)")
+webhookSecret = input.string("", "VPS Webhook 密钥 (选填，须与 VPS .env 中 TV_WEBHOOK_SECRET 一致)")
 
 // ================= 2. 美东时间窗口 =================
 isRthSession   = not na(time(timeframe.period, "0930-1600", "America/New_York"))
@@ -224,7 +225,21 @@ if barstate.islast
     table.cell(infoTable, 0, 8, "时段状态",     text_color=color.gray, text_size=size.small)
     table.cell(infoTable, 1, 8, isExitWarning ? "即将收盘！处理日内仓位" : (fullDayMode ? "全天 RTH (09:45-16:00 ET)" : "早盘窗口 (09:45-12:00 ET)"), text_color=isExitWarning ? color.red : color.aqua, text_size=size.small)
 
-// ================= 7. 弹窗报警条件 =================
-alertcondition(trigLong1 or trigLong2,   title="ORB 做多信号提醒", message="{{ticker}} 触发 ORB 做多/二次做多信号，请查看冠军计算器面板！")
-alertcondition(trigShort1 or trigShort2, title="ORB 做空信号提醒", message="{{ticker}} 触发 ORB 做空/二次做空信号，请查看冠军计算器面板！")
-alertcondition(isExitWarning,            title="尾盘提醒",         message="即将到达收盘时间底线，请检查日内仓位！")
+// ================= 7. 弹窗报警 & VPS Webhook 0延迟推送 =================
+// 使用方法：在 TradingView「创建警报」选择「任何 alert() 函数调用」，Webhook URL 填 https://你的域名/api/tv-webhook
+f_buildJson(string _act, string _sig) =>
+    string _sec = webhookSecret != "" ? '"secret":"' + webhookSecret + '",' : ""
+    "{" + _sec + '"symbol":"' + syminfo.ticker + '","action":"' + _act + '","signal":"' + _sig + '","tf":"' + timeframe.period + '","price":' + str.tostring(close, "#.####") + ',"sl":' + (na(recStop) ? "null" : str.tostring(recStop, "#.####")) + ',"tp1":' + (na(recTarget) ? "null" : str.tostring(recTarget, "#.####")) + ',"qty":' + str.tostring(recQty) + ',"adr_pct":' + (na(adr20Pct) ? "null" : str.tostring(adr20Pct, "#.##")) + ',"avwap":' + (na(prevAvwap) ? "null" : str.tostring(prevAvwap, "#.####")) + "}"
+
+if trigLong1
+    alert(f_buildJson("LONG", "ORB首次突破做多"), alert.freq_once_per_bar_close)
+if trigLong2
+    alert(f_buildJson("LONG", "ORB假跌破收回二次做多"), alert.freq_once_per_bar_close)
+if trigShort1
+    alert(f_buildJson("SHORT", "ORB首次跌破做空"), alert.freq_once_per_bar_close)
+if trigShort2
+    alert(f_buildJson("SHORT", "ORB假突破回落二次做空"), alert.freq_once_per_bar_close)
+
+alertcondition(trigLong1 or trigLong2,   title="ORB 做多信号提醒", message='{"symbol":"{{ticker}}","action":"LONG","signal":"ORB做多/二次做多","tf":"{{interval}}","price":{{close}}}')
+alertcondition(trigShort1 or trigShort2, title="ORB 做空信号提醒", message='{"symbol":"{{ticker}}","action":"SHORT","signal":"ORB做空/二次做空","tf":"{{interval}}","price":{{close}}}')
+alertcondition(isExitWarning,            title="尾盘提醒",         message='{"symbol":"{{ticker}}","action":"EXIT","signal":"尾盘平仓风控提醒","tf":"{{interval}}","price":{{close}}}')

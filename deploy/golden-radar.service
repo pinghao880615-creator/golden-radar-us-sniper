@@ -1,0 +1,18 @@
+[Unit]
+Description=Golden Radar 24h US Stock Sniper (Web + 7-TF + ORB + Telegram Bot + TV Webhook)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/golden-radar-us-sniper
+EnvironmentFile=-/opt/golden-radar-us-sniper/.env
+ExecStart=/usr/bin/python3 /opt/golden-radar-us-sniper/server.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

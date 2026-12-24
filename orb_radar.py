@@ -28,6 +28,11 @@ try:
 except ImportError:
     mtf_trend_engine = None
 
+try:
+    import market_data_provider
+except ImportError:
+    market_data_provider = None
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, "watchlist_config.json")
 SCAN_DATA_FILE = os.path.join(BASE_DIR, "live_scan_min.json")
@@ -282,7 +287,11 @@ def get_session_status(now_utc=None):
 
 
 def fetch_5m_bars(symbol, range_str="5d"):
-    """纯标准库拉取 Yahoo Finance 5m RTH K 线（5d 用于准确预热 ATR14/EMA20）。"""
+    """拉取 5m RTH K 线（优先 Moomoo OpenD 实时行情，未启用或断线时自动无感降级 Yahoo Finance）。"""
+    if market_data_provider is not None:
+        return market_data_provider.fetch_kline_bars(
+            symbol, range_str=range_str, interval="5m", include_prepost=False
+        )
     url = (
         f"https://query1.finance.yahoo.com/v8/finance/chart/"
         f"{urllib.parse.quote(symbol)}?range={range_str}&interval=5m&includePrePost=false"

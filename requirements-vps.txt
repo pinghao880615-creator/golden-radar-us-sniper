@@ -1,0 +1,4 @@
+# Optional VPS dependencies (Core system works with ZERO third-party packages using Yahoo Finance)
+# Uncomment or install on VPS if you want millisecond real-time LV1/LV2 + 24h overnight US quotes via Moomoo OpenD:
+#   pip install -r requirements-vps.txt
+moomoo-api>=8.0.0
