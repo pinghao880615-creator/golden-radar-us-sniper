@@ -1,0 +1,38 @@
+name: Live Intraday Price Pulse (GitHub Pages Auto-Refresh)
+
+on:
+  schedule:
+    # Every 10 minutes during US Pre-Market, RTH & After-Hours (Mon-Fri 09:00-23:59 UTC + Tue-Sat 00:00-01:00 UTC)
+    - cron: '*/10 9-23 * * 1-5'
+    - cron: '*/10 0-1 * * 2-6'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-quotes-pulse
+  cancel-in-progress: true
+
+jobs:
+  pulse-quotes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch live US prices (Pre / RTH / Post)
+        run: python3 live_quotes_updater.py
+
+      - name: Publish updated live_quotes.json
+        run: |
+          git config user.name "Golden Radar Price Pulse"
+          git config user.email "bot@users.noreply.github.com"
+          git add live_quotes.json docs/live_quotes.json
+          git diff --staged --quiet || (git commit -m "chore(quotes): live US price pulse ($(date -u +'%Y-%m-%d %H:%M UTC'))" && git pull --rebase origin main && git push)

@@ -1169,6 +1169,13 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
             f"建议空仓等待放量突破 ORB/AVWAP 再动；做空止损参考 ${stops['SHORT']['sl1']['price']:.2f}，做多止损参考 ${stops['LONG']['sl1']['price']:.2f}。"
         )
 
+    orderbook_lv3 = None
+    if market_data_provider is not None and hasattr(market_data_provider, "fetch_orderbook_lv3"):
+        try:
+            orderbook_lv3 = market_data_provider.fetch_orderbook_lv3(sym)
+        except Exception:
+            orderbook_lv3 = None
+
     return {
         "symbol": sym,
         "error": None,
@@ -1197,6 +1204,7 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
         "stops": stops,
         "reversals": reversals,
         "champion": champion,
+        "orderbook_lv3": orderbook_lv3,
     }
 
 
@@ -1279,13 +1287,25 @@ def format_mtf_telegram(res, pos=None):
             f"• 📊 量价需求: {ch.get('vol_price_zh', '-')}{setup_str}\n"
         )
 
+    ob_block = ""
+    ob = res.get("orderbook_lv3")
+    if ob:
+        bw = ob.get("bid_wall")
+        aw = ob.get("ask_wall")
+        bw_str = f"买墙 <code>${bw['price']:.2f}</code> ({bw['vol']:,}股)" if bw else ""
+        aw_str = f"卖墙 <code>${aw['price']:.2f}</code> ({aw['vol']:,}股)" if aw else ""
+        wall_line = " | ".join(x for x in (bw_str, aw_str) if x)
+        ob_block = f"• 📘 <b>Moomoo LV3 盘口:</b> {ob.get('bias_zh', '')}" + (f" · {wall_line}" if wall_line else "") + "\n"
+
+    src_badge = "⚡Moomoo LV3" if res.get("data_source") == "MOOMOO_OPEND" else "Yahoo"
     orb_str = f"ORB <code>${res['orb_low']:.2f}-${res['orb_high']:.2f}</code> | " if res.get("orb_high") else ""
     vwap_str = f"VWAP <code>${res['vwap']:.2f}</code>" if res.get("vwap") else ""
 
     return (
-        f"🔮 <b>[{sym}] 7周期黄金雷达 × 冠军策略诊断</b>\n"
+        f"🔮 <b>[{sym}] 7周期黄金雷达 × 冠军策略诊断</b> ({src_badge})\n"
         f"现价 <code>${px:.2f}</code> ({res['chg_pct']:+.2f}%) · {res['session_tag']} {res['last_hm_et']} ET\n"
         f"{orb_str}{vwap_str}\n"
+        f"{ob_block}"
         f"━━━━━━━━━━━━━━━\n"
         f"<b>{res['pred_zh']}</b> (5周期分 <code>{res['score_5tf']:+d}</code> · 7周期 <code>{res['bull_7']}多/{res['bear_7']}空</code>)\n"
         f"💡 {res['verdict_zh']}\n"

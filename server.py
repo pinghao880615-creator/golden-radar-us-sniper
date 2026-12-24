@@ -101,6 +101,13 @@ orb_cache = {
     "ts": 0.0,
 }
 
+quotes_lock = threading.Lock()
+quotes_cache = {
+    "key": "",
+    "data": None,
+    "ts": 0.0,
+}
+
 tv_webhook_lock = threading.Lock()
 tv_webhook_events = []
 tv_webhook_dedup = {}  # (symbol, action) -> last_ts
@@ -518,7 +525,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
             "img-src 'self' data:; "
-            "connect-src 'self'; "
+            "connect-src 'self' https://finnhub.io; "
             "object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
         )
 
@@ -606,6 +613,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(raw)
             else:
                 self._send_json({"error": "No scan data yet"}, 404)
+        elif path == "/api/quotes":
+            if not market_data_provider:
+                self._send_json({"error": "market_data_provider missing"}, 501)
+                return
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            raw_syms = (qs.get("symbols") or [""])[0]
+            syms = []
+            if raw_syms:
+                for tok in raw_syms.split(","):
+                    t = tok.strip().upper()
+                    if t and re.fullmatch(r"[\^A-Z0-9.\-]{1,12}", t) and t not in syms:
+                        syms.append(t)
+            if not syms:
+                syms = ["SPY", "QQQ", "^VIX", "^TNX"]
+                if os.path.exists(DATA_FILE):
+                    try:
+                        d = json.load(open(DATA_FILE, encoding="utf-8"))
+                        for k in ("elite_picks", "longs", "shorts"):
+                            for it in d.get(k) or []:
+                                s = (it.get("symbol") or "").strip().upper()
+                                if s and s not in syms:
+                                    syms.append(s)
+                    except Exception:
+                        pass
+            syms = syms[:60]
+            cache_key = ",".join(syms)
+            with quotes_lock:
+                now_t = time.time()
+                if quotes_cache["data"] is not None and quotes_cache["key"] == cache_key and (now_t - quotes_cache["ts"] < 5.0):
+                    self._send_json(quotes_cache["data"])
+                    return
+            try:
+                qmap = market_data_provider.fetch_realtime_quotes_batch(syms)
+                prov = market_data_provider.get_provider_status()
+                payload = {
+                    "ok": True,
+                    "updated_at_myt": now_myt().strftime("%Y-%m-%d %H:%M:%S MYT"),
+                    "provider": prov.get("active_provider", "YAHOO"),
+                    "provider_label": prov.get("active_label", "🌐 Yahoo Finance"),
+                    "count": len(qmap),
+                    "quotes": qmap,
+                }
+                with quotes_lock:
+                    quotes_cache["key"] = cache_key
+                    quotes_cache["data"] = payload
+                    quotes_cache["ts"] = time.time()
+                self._send_json(payload)
+            except Exception as e:
+                print(f"[API /api/quotes] Error: {e}")
+                self._send_json({"error": "Failed to fetch live quotes"}, 500)
         elif path == "/api/status":
             data_meta = {}
             if os.path.exists(DATA_FILE):

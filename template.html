@@ -47,6 +47,10 @@
     }
     .card-hover { transition: transform 0.15s ease, border-color 0.15s ease; }
     .card-hover:hover { transform: translateY(-1px); border-color: var(--primary); }
+    @keyframes tickUp { 0% { background: rgba(16,185,129,0.28); } 100% { background: transparent; } }
+    @keyframes tickDown { 0% { background: rgba(239,68,68,0.28); } 100% { background: transparent; } }
+    .tick-up { animation: tickUp 1.1s ease-out; border-radius: 4px; }
+    .tick-down { animation: tickDown 1.1s ease-out; border-radius: 4px; }
     canvas { display: block; width: 100%; }
   </style>
 </head>
@@ -63,9 +67,16 @@
         <p id="header-meta" class="text-xs text-[var(--muted-foreground)] mt-1"></p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <span id="live-quote-pill" class="text-xs font-mono px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--primary)]">⚡ 实时现价同步中...</span>
+        <button id="quote-pulse-btn" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] cursor-pointer transition" title="立即拉取最新盘前/盘中/盘后/夜盘实时价格">
+          ⚡ 刷新现价
+        </button>
+        <button id="finnhub-key-btn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer transition" title="在 GitHub Pages 静态网页开启 5 秒浏览器直连实时行情（需免费 Finnhub API Key）">
+          🔑 秒级实时源
+        </button>
         <span id="auto-update-pill" class="text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]">🟢 每日全自动更新已就绪</span>
         <button id="live-refresh-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
-          🔄 立即刷新真实行情
+          🔄 重扫全市场
         </button>
       </div>
     </header>
@@ -840,8 +851,32 @@
                 <div class="text-xs text-[var(--muted-foreground)] mt-1 truncate">${p.name} · ${p.stage} · ${p.playbook}</div>
               </div>
               <div class="text-right shrink-0">
-                <div class="text-base font-bold font-mono tabular-nums">$${p.price.toFixed(2)}</div>
-                <div class="text-xs font-mono tabular-nums" style="color:${p.chg_pct >= 0 ? 'var(--success)' : 'var(--error)'}">${fmtSign(p.chg_pct)}</div>
+                ${(() => {
+                  const flash = p._tickFlash === "up" ? "tick-up" : (p._tickFlash === "down" ? "tick-down" : "");
+                  const sessTag = p.live_session_zh ? `<span class="text-[10px] px-1 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--primary)] mr-1">${escHtml(p.live_session_zh)}</span>` : "";
+                  let liveBadge = "";
+                  if (p.plan && p.price > 0) {
+                    const px = p.price, tr = p.plan.trigger, sl = p.plan.sl, tp1 = p.plan.tp1, tp2 = p.plan.tp2;
+                    if (isLong) {
+                      if (px >= tp2) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--success)">🏆 已达 TP2</div>`;
+                      else if (px >= tp1) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--success)">🎯 已达 TP1 锁盈区</div>`;
+                      else if (px <= sl) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--error)">🚨 已跌破止损 SL</div>`;
+                      else if (px >= tr) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--primary)">⚡ 已站上右侧触发价</div>`;
+                      else liveBadge = `<div class="text-[10px] text-[var(--muted-foreground)] mt-0.5">距触发 +${(((tr - px) / px) * 100).toFixed(2)}%</div>`;
+                    } else {
+                      if (px <= tp2) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--success)">🏆 已达 TP2</div>`;
+                      else if (px <= tp1) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--success)">🎯 已达 TP1 锁盈区</div>`;
+                      else if (px >= sl) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--error)">🚨 已涨破止损 SL</div>`;
+                      else if (px <= tr) liveBadge = `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--primary)">⚡ 已跌破右侧触发价</div>`;
+                      else liveBadge = `<div class="text-[10px] text-[var(--muted-foreground)] mt-0.5">距触发 -${(((px - tr) / px) * 100).toFixed(2)}%</div>`;
+                    }
+                  }
+                  return `
+                    <div class="text-base font-bold font-mono tabular-nums px-1 ${flash}">${sessTag}$${p.price.toFixed(2)}</div>
+                    <div class="text-xs font-mono tabular-nums" style="color:${p.chg_pct >= 0 ? 'var(--success)' : 'var(--error)'}">${fmtSign(p.chg_pct)}</div>
+                    ${liveBadge}
+                  `;
+                })()}
               </div>
             </div>
 
@@ -2815,8 +2850,177 @@
       }
     });
 
+    // ==================== 3-Tier Real-Time Price Pulse Engine ====================
+    let liveQuoteBusy = false;
+    let lastQuoteTs = "";
+
+    function collectActiveQuoteSymbols() {
+      const syms = ["SPY", "QQQ", "^VIX", "^TNX"];
+      const pushSym = s => {
+        const c = String(s || "").trim().toUpperCase();
+        if (c && !syms.includes(c)) syms.push(c);
+      };
+      if (DATA) {
+        [...(DATA.elite_picks || []), ...(DATA.longs || []), ...(DATA.shorts || [])].forEach(p => pushSym(p.symbol));
+      }
+      if (ORB_DATA && Array.isArray(ORB_DATA.items)) {
+        ORB_DATA.items.forEach(it => pushSym(it.symbol));
+      }
+      if (Array.isArray(MTF_ITEMS)) {
+        MTF_ITEMS.forEach(it => pushSym(it.symbol));
+      }
+      return syms.slice(0, 50);
+    }
+
+    function applyLiveQuotes(qmap, sourceLabel, updatedStr) {
+      if (!qmap || !DATA) return;
+      const m = DATA.market;
+      if (m) {
+        if (qmap.SPY && m.spy) { m.spy.price = qmap.SPY.price; m.spy.chg = qmap.SPY.chg_pct; }
+        if (qmap.QQQ && m.qqq) { m.qqq.price = qmap.QQQ.price; m.qqq.chg = qmap.QQQ.chg_pct; }
+        if (qmap["^VIX"] && m.vix) { m.vix.price = qmap["^VIX"].price; m.vix.chg = qmap["^VIX"].chg_pct; }
+        if (qmap["^TNX"] && m.tnx) { m.tnx.price = qmap["^TNX"].price; }
+      }
+      const updateArr = arr => {
+        if (!Array.isArray(arr)) return;
+        for (const p of arr) {
+          const q = qmap[p.symbol];
+          if (!q || !q.price) continue;
+          const prev = Number(p.price || 0);
+          p._tickFlash = q.price > prev ? "up" : (q.price < prev ? "down" : "");
+          p.price = q.price;
+          if (q.chg_pct != null) p.chg_pct = q.chg_pct;
+          p.live_session_zh = q.session_zh || "";
+          p.live_source = q.source || "";
+        }
+      };
+      updateArr(DATA.elite_picks);
+      updateArr(DATA.longs);
+      updateArr(DATA.shorts);
+      if (Array.isArray(MTF_ITEMS)) {
+        for (const it of MTF_ITEMS) {
+          const q = qmap[it.symbol];
+          if (q && q.price) {
+            it.price = q.price;
+            if (q.chg_pct != null) it.chg_pct = q.chg_pct;
+          }
+        }
+      }
+      renderHeaderAndMarket();
+      if (state.tab === "picks") renderPicks();
+      if (state.tab === "chart") renderChartTab();
+
+      const qp = document.getElementById("live-quote-pill");
+      if (qp) {
+        const shortTime = String(updatedStr || "").replace(/^\d{4}-/, "").replace(/ MYT$/, "");
+        qp.textContent = `🟢 ${sourceLabel} · ${shortTime || "已同步"}`;
+        qp.style.color = "var(--success)";
+      }
+    }
+
+    async function fetchFinnhubDirectQuotes(apiKey) {
+      const syms = collectActiveQuoteSymbols().filter(s => !s.startsWith("^")).slice(0, 22);
+      const qmap = {};
+      await Promise.all(syms.map(async sym => {
+        try {
+          const r = await fetch(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(apiKey)}`);
+          if (!r.ok) return;
+          const d = await r.json();
+          if (d && d.c > 0) {
+            qmap[sym] = {
+              symbol: sym,
+              price: Number(d.c.toFixed(2)),
+              prev_close: d.pc ? Number(d.pc.toFixed(2)) : null,
+              chg_pct: d.dp != null ? Number(d.dp.toFixed(2)) : 0,
+              session_zh: "实时",
+              source: "FINNHUB"
+            };
+          }
+        } catch (_) {}
+      }));
+      return qmap;
+    }
+
+    async function pollLiveQuotes(force = false) {
+      if (liveQuoteBusy) return;
+      liveQuoteBusy = true;
+      const qp = document.getElementById("live-quote-pill");
+      try {
+        // Tier 1: Live server.py (/api/quotes -> Moomoo OpenD LV3 or Yahoo real-time)
+        if (liveServerMode) {
+          const syms = collectActiveQuoteSymbols().join(",");
+          const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(syms)}&t=${Date.now()}`, { cache: "no-store" });
+          if (res.ok) {
+            const j = await res.json();
+            if (j && j.quotes && Object.keys(j.quotes).length) {
+              const lbl = j.provider === "MOOMOO_OPEND" ? "Moomoo LV3 实时" : "实时行情";
+              applyLiveQuotes(j.quotes, lbl, j.updated_at_myt);
+              return;
+            }
+          }
+        }
+
+        // Tier 2 (Optional Browser-Direct 5s Real-Time on GitHub Pages via user's free Finnhub key)
+        let fhKey = "";
+        try { fhKey = localStorage.getItem("gr_finnhub_key") || ""; } catch (_) {}
+        if (fhKey) {
+          const fhQuotes = await fetchFinnhubDirectQuotes(fhKey);
+          if (Object.keys(fhQuotes).length) {
+            const nowStr = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+            applyLiveQuotes(fhQuotes, "Finnhub 秒级实时", nowStr);
+            return;
+          }
+        }
+
+        // Tier 3: GitHub Pages auto-updated live_quotes.json pulse (every 10 min across Pre/RTH/Post)
+        if (location.protocol.startsWith("http")) {
+          const r = await fetch("./live_quotes.json?t=" + Date.now(), { cache: "no-store" });
+          if (r.ok) {
+            const j = await r.json();
+            if (j && j.quotes && (force || j.updated_at_utc !== lastQuoteTs)) {
+              lastQuoteTs = j.updated_at_utc || "";
+              applyLiveQuotes(j.quotes, "云端现价脉冲", j.updated_at_myt);
+              return;
+            }
+          }
+        }
+        if (qp && qp.textContent.includes("同步中")) {
+          qp.textContent = "⚡ 现价已就绪 (点右侧🔑可开5秒直连)";
+        }
+      } catch (_) {
+      } finally {
+        liveQuoteBusy = false;
+      }
+    }
+
+    document.getElementById("quote-pulse-btn").addEventListener("click", async () => {
+      const b = document.getElementById("quote-pulse-btn");
+      b.disabled = true;
+      b.textContent = "⏳ 同步...";
+      await pollLiveQuotes(true);
+      b.disabled = false;
+      b.textContent = "⚡ 刷新现价";
+    });
+
+    document.getElementById("finnhub-key-btn").addEventListener("click", async () => {
+      let cur = "";
+      try { cur = localStorage.getItem("gr_finnhub_key") || ""; } catch (_) {}
+      const val = window.prompt(
+        "🔑 开启 GitHub Pages 浏览器 5 秒直连实时美股行情（免费）\n" +
+        "在 finnhub.io 免费注册获取 API Key 填在下方（仅保存在你的浏览器本地；留空确定则清除）：",
+        cur
+      );
+      if (val === null) return;
+      try {
+        if (val.trim()) localStorage.setItem("gr_finnhub_key", val.trim());
+        else localStorage.removeItem("gr_finnhub_key");
+      } catch (_) {}
+      await pollLiveQuotes(true);
+    });
+
     setInterval(() => checkLiveStatus(false), 60000);
-    checkLiveStatus(false);
+    setInterval(() => pollLiveQuotes(false), 12000);
+    checkLiveStatus(false).then(() => pollLiveQuotes(true));
 
     initApp();
   </script>

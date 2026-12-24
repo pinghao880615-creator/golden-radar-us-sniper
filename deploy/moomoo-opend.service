@@ -1,0 +1,21 @@
+[Unit]
+Description=Moomoo OpenD Headless Real-Time LV3 Quote Gateway (127.0.0.1 Only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=goldenradar
+Group=goldenradar
+WorkingDirectory=/opt/moomoo-opend
+ExecStart=/opt/moomoo-opend/Moomoo_OpenD -cfg_file=/opt/moomoo-opend/FutuOpenD.xml -console=0
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+PrivateTmp=true
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target
