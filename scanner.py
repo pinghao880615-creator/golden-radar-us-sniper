@@ -570,21 +570,35 @@ def eval_fund_weak(fund):
 
     op_m = fund.get("op_margin")
     pr_m = fund.get("profit_margin")
-    if (op_m is not None and op_m < 0.06) or (pr_m is not None and pr_m < 0.0):
+    if (op_m is not None and op_m < 0.06) or (pr_m is not None and pr_m < -0.02 and (op_m is None or op_m < 0.12)):
         score += 1
-        reasons.append(f"盈利/资本开支承压(营业利润率 {(op_m or 0)*100:.1f}%)")
+        if op_m is not None and op_m < 0.06:
+            reasons.append(f"盈利承压(营业利润率 {op_m*100:.1f}%)")
+        else:
+            reasons.append(f"净亏损承压(净利率 {(pr_m or 0)*100:.1f}%)")
 
     rg = fund.get("rev_growth")
     eg = fund.get("earnings_growth")
     fpe = fund.get("forward_pe")
     ps = fund.get("ps_ratio")
-    if (rg is not None and rg < 0.05) or (eg is not None and eg < -0.05) or (fpe is not None and fpe > 32 and (rg is None or rg < 0.12)) or (fpe is not None and fpe < 0) or (ps is not None and ps > 8 and (pr_m is None or pr_m < 0.08)):
+    high_growth_reasonable = (rg is not None and rg >= 0.25 and fpe is not None and 0 < fpe <= 28)
+    if not high_growth_reasonable and (
+        (rg is not None and rg < 0.05)
+        or (eg is not None and eg < -0.05)
+        or (fpe is not None and fpe > 35 and (rg is None or rg < 0.12))
+        or (fpe is not None and fpe < 0)
+        or (ps is not None and ps > 10 and (rg is None or rg < 0.18) and (pr_m is None or pr_m < 0.05))
+    ):
         score += 1
         parts = []
         if rg is not None:
             parts.append(f"营收增速{rg*100:.1f}%")
+        if eg is not None and eg < -0.05:
+            parts.append(f"盈利增速{eg*100:.1f}%")
         if fpe is not None:
             parts.append(f"FwdPE {fpe:.1f}x")
+        if ps is not None and ps > 10:
+            parts.append(f"P/S {ps:.1f}x")
         reasons.append("估值与增速落差(" + "/".join(parts) + ")")
 
     return score, reasons
