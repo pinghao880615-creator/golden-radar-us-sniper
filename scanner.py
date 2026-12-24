@@ -19,6 +19,11 @@ try:
 except ImportError:
     ledger_engine = None
 
+try:
+    import skill_engines
+except ImportError:
+    skill_engines = None
+
 # 严格覆盖用户指定的 10 大美股主题板块（240+ 只核心标的 + 新上市热门 IPO）
 SECTOR_UNIVERSE = {
     "Nasdaq 100": [
@@ -881,8 +886,8 @@ def run_backtest_comparison(all_daily_data):
 
 def main():
     t0 = time.time()
-    print(f"[1/4] Fetching market benchmarks & {len(ALL_SYMBOLS)} US stocks (1D RTH)...")
-    benchmarks = ["SPY", "QQQ", "^VIX", "^TNX"]
+    print(f"[1/4] Fetching cross-market benchmarks & {len(ALL_SYMBOLS)} US stocks (1D RTH)...")
+    benchmarks = ["SPY", "QQQ", "^VIX", "^TNX", "TLT", "DX-Y.NYB", "USDJPY=X", "BTC-USD", "^KLSE", "GC=F"]
     all_fetch = benchmarks + ALL_SYMBOLS
 
     daily_raw = {}
@@ -931,8 +936,8 @@ def main():
 
     if spy_px > spy_ma50 and vix_px < 19.5 and breadth_pct >= 52:
         risk_gate = "GREEN"
-        gate_label = "绿色顺势多头 (标准仓位 / 主攻 5%+ 大波段做多)"
-        gate_zh = "大盘站稳均线且恐慌指数温和，允许按标准 1.0x 仓位主攻超卖回踩企稳与弹性科技龙头做多（目标 5%–12% 波段）。"
+        gate_label = "绿色顺势多头 (标准仓位 / 主攻 4%–12% 大波段做多)"
+        gate_zh = "大盘站稳均线且恐慌指数温和，允许按标准 1.0x 仓位主攻超卖回踩企稳与弹性科技龙头做多（TP1 ≥ 4%–6%，TP2 8%–14%）。"
     elif mkt_recovering or (vix_px < 23.0 and spy_px > spy_ema10):
         risk_gate = "YELLOW"
         gate_label = "黄色反弹修复 (主攻高弹性回踩做多 / 慎做空)"
@@ -942,17 +947,28 @@ def main():
         gate_label = "红色空头警戒 (严守防守 / 主攻遇阻反弹做空)"
         gate_zh = "大盘跌破短期均线且 VIX 偏高、宽度低迷。系统主攻 Stage 4 反抽 50MA/EMA20 遇阻的财报双弱做空（0.55x–0.65x），做多仅留极少数深度超卖企稳的 150MA 上方龙头（0.35x轻仓）。"
 
-    print(f"[2/4] Market Risk Gate: {risk_gate} | SPY={spy_px:.2f} ({spy_chg:+.2f}%) | VIX={vix_px:.2f} | Breadth={breadth_pct}% | Scanned={len(daily_data)}")
+    # Cross-Market Regime Fusion (cross-market-regime) & Cross-Sectional PIT Alpha (alpha-zoo-backtester)
+    cross_market = (
+        skill_engines.compute_cross_market_regime(daily_raw, spy_px, spy_ma50, vix_px, tnx_px, breadth_pct)
+        if skill_engines else {}
+    )
+    pit_alpha_map = (
+        skill_engines.compute_pit_alpha_scores(daily_data, qqq_bars)
+        if skill_engines else {}
+    )
 
-    # Load historical ledger & adaptive sector weights before scoring
-    ledger_obj = ledger_engine.load_ledger() if ledger_engine else {"entries": [], "adaptive_weights": {}}
+    print(f"[2/4] Market Risk Gate: {risk_gate} | Regime={cross_market.get('regime','-')} | SPY={spy_px:.2f} ({spy_chg:+.2f}%) | VIX={vix_px:.2f} | Breadth={breadth_pct}% | Scanned={len(daily_data)}")
+
+    # Load historical ledger & adaptive sector/playbook weights before scoring
+    ledger_obj = ledger_engine.load_ledger() if ledger_engine else {"entries": [], "adaptive_weights": {}, "playbook_weights": {}}
     if ledger_engine and ledger_obj.get("entries"):
         ledger_engine.update_and_analyze_ledger(ledger_obj)
     adaptive_weights = ledger_obj.get("adaptive_weights", {})
+    playbook_weights = ledger_obj.get("playbook_weights", {})
 
     spy_ret5 = ((spy_bars[-1]["c"] / spy_bars[-6]["c"] - 1) * 100.0) if len(spy_bars) >= 6 else 0.0
 
-    # Permanently exclude ultra-slow defensive utilities/staples that cannot deliver >=5% swings
+    # Permanently exclude ultra-slow defensive utilities/staples that cannot deliver >=3.5-5% swings
     SLOW_TURTLES = {"DUK", "AEP", "SO", "EXC", "XEL", "NEE", "MDLZ", "PEP", "KHC", "KDP", "VZ", "T", "CMCSA", "CCEP", "LIN"}
 
     # Score every stock using empirically proven >=5% Swing Strategies (180-day backtest winners)
@@ -1044,7 +1060,8 @@ def main():
                     l_score += 8
                 if atr_pct >= 2.8:
                     l_score += 8  # Stronger >=5% swing capability
-                l_score = round(l_score * sec_w, 1)
+                pb_w = playbook_weights.get(playbook, 1.0)
+                l_score = round(l_score * sec_w * pb_w, 1)
                 if l_score >= 56:
                     long_cands.append((l_score, sym, playbook, stage))
 
@@ -1073,34 +1090,54 @@ def main():
                     s_score += 8
                 if atr_pct >= 2.8:
                     s_score += 8
-                s_score = round(s_score * sec_w, 1)
+                pb_w = playbook_weights.get(playbook, 1.0)
+                s_score = round(s_score * sec_w * pb_w, 1)
                 if s_score >= 56:
                     short_cands.append((s_score, sym, playbook, stage))
 
     long_cands.sort(key=lambda x: x[0], reverse=True)
     short_cands.sort(key=lambda x: x[0], reverse=True)
 
-    # Fetch Fundamentals & 30m Intraday for top candidates
+    # Fetch Fundamentals, 30m Intraday, Options Chain (GEX/MaxPain) & SEC 8-K/Form 4 for top candidates
     top_long_syms = [x[1] for x in long_cands[:16]]
-    top_short_syms = [x[1] for x in short_cands[:32]]
+    top_short_syms = [x[1] for x in short_cands[:28]]
     inspect_syms = list(dict.fromkeys(top_long_syms + top_short_syms))
 
-    print(f"[3/4] Fetching live fundamentals & 30m RTH bars for {len(inspect_syms)} top candidates...")
+    print(f"[3/4] Fetching live fundamentals, 30m RTH, Options GEX & SEC 8-K/Form 4 for {len(inspect_syms)} candidates...")
     time.sleep(1.0)
     opener, crumb = make_yahoo_opener()
     if not crumb:
         time.sleep(1.5)
         opener, crumb = make_yahoo_opener()
+    cik_map = get_sec_cik_map() if skill_engines else {}
     fund_map = {}
     intra_map = {}
+    opt_map = {}
+    event_map = {}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
         f_fund = {ex.submit(fetch_fundamentals, s, opener, crumb): s for s in inspect_syms}
         f_30m = {ex.submit(fetch_chart, s, "15d", "30m"): s for s in inspect_syms}
+        f_opt = (
+            {ex.submit(skill_engines.fetch_options_gamma_flow, s, daily_data[s]["bars"][-1]["c"], opener, crumb, tnx_px / 100.0): s for s in inspect_syms}
+            if skill_engines else {}
+        )
         for f in concurrent.futures.as_completed(f_fund):
             fund_map[f_fund[f]] = f.result()
         for f in concurrent.futures.as_completed(f_30m):
             intra_map[f_30m[f]] = f.result()
+        for f in concurrent.futures.as_completed(f_opt):
+            opt_map[f_opt[f]] = f.result()
+
+    # Run SEC EDGAR 8-K & Form 4 event radar politely (max_workers=2 to respect SEC rate limits)
+    if skill_engines and inspect_syms:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+            f_ev = {}
+            for s in inspect_syms:
+                e_soon, e_dt = check_earnings_within_5d(fund_map.get(s, {}))
+                f_ev[ex.submit(skill_engines.fetch_sec_event_radar, s, cik_map, e_soon, e_dt)] = s
+            for f in concurrent.futures.as_completed(f_ev):
+                event_map[f_ev[f]] = f.result()
 
     def pack_pick(direction, score, sym, playbook, stage):
         obj = daily_data[sym]
@@ -1253,7 +1290,7 @@ def main():
         # Expected Value (EV) composite rank combining win-rate, 2.2R reward potential, and fundamental weakness (for shorts)
         ev_score = round((est_wr / 100.0) * plan["tp2_pct"] - (1.0 - est_wr / 100.0) * plan["risk_pct"], 2)
 
-        return {
+        pick_obj = {
             "symbol": sym,
             "name": fund.get("name", sym),
             "direction": direction,
@@ -1286,23 +1323,48 @@ def main():
             "chart": chart_bars,
         }
 
+        # Multi-Skill CIO Deep Research & P0-P4 Risk-First Veto Gate
+        if skill_engines:
+            s4 = skill_engines.compute_structure_4d(bars, ind, spy_bars)
+            sc_info = skill_engines.get_supply_chain_info(sym, sector)
+            alpha_info = pit_alpha_map.get(sym)
+            ev_radar = event_map.get(sym)
+            opt_flow = opt_map.get(sym)
+            val_mos = skill_engines.compute_valuation_mos(fund, c, tnx_px, is_hv)
+            passed, veto_reason, _ = skill_engines.cio_evaluate_pick(
+                pick_obj, s4, alpha_info, ev_radar, opt_flow, val_mos, sc_info,
+                risk_gate, cross_market.get("regime", "ROTATION_DIVERGENCE"),
+            )
+            if not passed:
+                return None
+
+        return pick_obj
+
     final_longs = []
     for sc, sym, pb, st in long_cands[:16]:
         p = pack_pick("LONG", sc, sym, pb, st)
         if p:
             final_longs.append(p)
-    # Sort by highest win-rate & expected profit (EV), keep strictly Top 5
-    final_longs.sort(key=lambda x: (x["est_win_rate"], x["ev_score"], x["score"]), reverse=True)
+    final_longs.sort(key=lambda x: (x.get("cio_score", x["score"]), x["est_win_rate"], x["ev_score"]), reverse=True)
     final_longs = final_longs[:5]
 
     final_shorts = []
-    for sc, sym, pb, st in short_cands[:32]:
+    for sc, sym, pb, st in short_cands[:28]:
         p = pack_pick("SHORT", sc, sym, pb, st)
         if p:
             final_shorts.append(p)
-    # Sort by highest win-rate & expected profit (EV), keep strictly Top 5
-    final_shorts.sort(key=lambda x: (x["est_win_rate"], x["ev_score"], x["score"]), reverse=True)
+    final_shorts.sort(key=lambda x: (x.get("cio_score", x["score"]), x["est_win_rate"], x["ev_score"]), reverse=True)
     final_shorts = final_shorts[:5]
+
+    # CIO Daily Top 2-5 Elite Selection (combined LONG/SHORT, TP1 >= 3.5-5%+, sector diversity <= 2)
+    elite_picks = (
+        skill_engines.select_daily_elite_2_to_5(final_longs, final_shorts, risk_gate)
+        if skill_engines else (final_longs[:3] + final_shorts[:2])
+    )
+    basket_risk = (
+        skill_engines.optimize_daily_basket(elite_picks, daily_data, risk_gate)
+        if skill_engines else {}
+    )
 
     print(f"[4/4] Running causal 90-day backtest (Caliber B vs C vs C+)...")
     bt = run_backtest_comparison(daily_data)
@@ -1334,10 +1396,11 @@ def main():
     now_myt = now_utc + datetime.timedelta(hours=8)
     mkt_date = spy_bars[-1]["d"] if spy_bars else now_utc.strftime("%Y-%m-%d")
 
-    # Closed-loop Historical Ledger: record today's elite picks & run strict causal 15m RTH audit
+    # Closed-loop Historical Ledger: record today's CIO elite picks (2-5) & run strict causal 15m RTH audit
     ledger_summary = None
     if ledger_engine:
-        ledger_engine.record_picks_into_ledger(ledger_obj, final_longs + final_shorts, mkt_date, int(now_utc.timestamp()))
+        ledger_picks = elite_picks if elite_picks else (final_longs + final_shorts)
+        ledger_engine.record_picks_into_ledger(ledger_obj, ledger_picks, mkt_date, int(now_utc.timestamp()))
         ledger_summary = ledger_engine.update_and_analyze_ledger(ledger_obj)
         ledger_engine.save_ledger(ledger_obj)
         os.makedirs(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs"), exist_ok=True)
@@ -1347,7 +1410,7 @@ def main():
     output = {
         "generated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
         "generated_at_myt": now_myt.strftime("%Y-%m-%d %H:%M MYT"),
-        "data_source": "Yahoo Finance RTH Real-Time OHLCV + Official SEC EDGAR 10-K/10-Q (Zero Mock Data)",
+        "data_source": "Yahoo Finance RTH + Live Options Chain GEX + Official SEC EDGAR 10-K/10-Q/8-K/Form4 (15-Skill Engine)",
         "market_date": mkt_date,
         "universe_count": len(daily_data),
         "sector_count": len(SECTOR_UNIVERSE),
@@ -1360,14 +1423,13 @@ def main():
             "vix": {"price": round(vix_px, 2), "chg": vix_chg},
             "tnx": {"price": round(tnx_px, 2)},
             "breadth_pct": breadth_pct,
-            "macro_events": [
-                {"date": "12/09 (已落地)", "event": "FOMC 议息加息 25bp 至 4.00%–4.25%，2027 点阵图中值上调至 4.6%", "impact": "偏鹰压制高估值科技"},
-                {"date": "12/16 (今日)", "event": "美国 11 月零售销售数据 (Retail Sales) 落地，盘中波动放大", "impact": "高波动窗口，宁缺毋滥"},
-                {"date": "12/18 (本周五)", "event": "美股季度四巫日 / 月度期权交割 (OpEx)", "impact": "期权定价日内波动约 ±1.1%，严守防刺穿入场"},
-            ],
+            "macro_events": cross_market.get("dynamic_macro_events", []),
         },
+        "cross_market": {k: v for k, v in cross_market.items() if k != "dynamic_macro_events"},
+        "basket_risk": basket_risk,
         "backtest": bt,
         "sectors": sector_stats,
+        "elite_picks": elite_picks,
         "longs": final_longs,
         "shorts": final_shorts,
         "ledger": ledger_summary,
@@ -1378,15 +1440,24 @@ def main():
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
 
-    # Compact chart arrays for fast web loading
+    # Generate Daily CIO Markdown Briefing (daily_briefing.md & docs/daily_briefing.md)
+    if skill_engines:
+        briefing_md = skill_engines.build_daily_briefing_markdown(output)
+        os.makedirs(os.path.join(base_dir, "docs"), exist_ok=True)
+        for bf in (os.path.join(base_dir, "daily_briefing.md"), os.path.join(base_dir, "docs", "daily_briefing.md")):
+            with open(bf, "w", encoding="utf-8") as f:
+                f.write(briefing_md)
+
+    # Compact chart arrays for fast web loading (safe against duplicate references)
     min_output = json.loads(json.dumps(output, ensure_ascii=False))
-    for arr in (min_output["longs"], min_output["shorts"]):
+    for arr in (min_output.get("elite_picks", []), min_output["longs"], min_output["shorts"]):
         for item in arr:
-            cb = []
-            for b in item["chart"][-50:]:
-                fl = (1 if b["gold"] else 0) | (2 if b["death"] else 0) | (4 if b["gvr"] else 0) | (8 if b["buy_sig"] else 0) | (16 if b["sell_sig"] else 0)
-                cb.append([b["d"][5:], b["o"], b["h"], b["l"], b["c"], b["v"], b["ma50"], b["ma150"], b["ema20"], b["td_b"], b["td_s"], fl])
-            item["chart"] = cb
+            if item.get("chart") and isinstance(item["chart"][0], dict):
+                cb = []
+                for b in item["chart"][-50:]:
+                    fl = (1 if b["gold"] else 0) | (2 if b["death"] else 0) | (4 if b["gvr"] else 0) | (8 if b["buy_sig"] else 0) | (16 if b["sell_sig"] else 0)
+                    cb.append([b["d"][5:], b["o"], b["h"], b["l"], b["c"], b["v"], b["ma50"], b["ma150"], b["ema20"], b["td_b"], b["td_s"], fl])
+                item["chart"] = cb
 
     min_str = json.dumps(min_output, ensure_ascii=False, separators=(",", ":"))
     min_path = os.path.join(base_dir, "live_scan_min.json")
@@ -1407,6 +1478,7 @@ def main():
             f.write(min_str)
 
     print(f"\nDone in {time.time()-t0:.1f}s -> {min_path}")
+    print(f"CIO Elite Top {len(elite_picks)}: {[(x['symbol'], x['direction'], 'TP1+'+str(x['plan']['tp1_pct'])+'%') for x in elite_picks]}")
     print(f"Long picks ({len(final_longs)}): {[x['symbol'] for x in final_longs]}")
     print(f"Short picks ({len(final_shorts)}): {[x['symbol'] for x in final_shorts]}")
     print("Backtest:", json.dumps(bt, ensure_ascii=False))

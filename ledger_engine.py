@@ -328,8 +328,9 @@ def update_and_analyze_ledger(ledger):
     cp_wins = [x for x in cp_pnls if x > 0]
     bare_wins = [x for x in bare_pnls if x > 0]
 
-    # Breakdown by sector & direction
+    # Breakdown by sector, direction & playbook (post-mortem-alpha-decay)
     sector_map = {}
+    playbook_map = {}
     dir_map = {"LONG": {"total": 0, "triggered": 0, "saved": 0, "wins": 0, "pnls": [], "bare_pnls": []},
                "SHORT": {"total": 0, "triggered": 0, "saved": 0, "wins": 0, "pnls": [], "bare_pnls": []}}
 
@@ -337,9 +338,12 @@ def update_and_analyze_ledger(ledger):
         a = e.get("audit") or {}
         d = e["direction"]
         sec = e.get("sector", "其他")
+        pb = e.get("playbook", "未标注战法")
         if sec not in sector_map:
             sector_map[sec] = {"sector": sec, "total": 0, "triggered": 0, "saved": 0, "wins": 0, "pnls": [], "bare_pnls": []}
-        for bucket in (dir_map[d], sector_map[sec]):
+        if pb not in playbook_map:
+            playbook_map[pb] = {"playbook": pb, "total": 0, "triggered": 0, "saved": 0, "wins": 0, "pnls": [], "bare_pnls": []}
+        for bucket in (dir_map[d], sector_map[sec], playbook_map[pb]):
             bucket["total"] += 1
             if "bare_pnl" in a:
                 bucket["bare_pnls"].append(a["bare_pnl"])
@@ -353,6 +357,7 @@ def update_and_analyze_ledger(ledger):
 
     # Adaptive weights & actionable optimization insights
     adaptive_weights = {}
+    playbook_weights = {}
     insights = []
 
     if saved_before:
@@ -380,14 +385,49 @@ def update_and_analyze_ledger(ledger):
                 "detail": f"系统已自动将「{sec}」权重提升至 1.12x，优先推荐该板块高胜率形态。",
             })
 
+    # Post-mortem Alpha Decay health monitor per playbook
+    playbook_summary = []
+    for pb, st in playbook_map.items():
+        wr = round(st["wins"] / st["triggered"] * 100, 1) if st["triggered"] else None
+        avg_p = round(statistics.mean(st["pnls"]), 2) if st["pnls"] else 0.0
+        if st["triggered"] >= 8 and wr is not None and wr < 35.0:
+            pb_status = "SUSPENDED"
+            pb_w = 0.50
+            insights.append({
+                "type": "warn",
+                "title": f"Alpha 衰减熔断：「{pb}」实盘胜率偏低 ({wr}% / {st['triggered']}笔)",
+                "detail": "触发 post-mortem-alpha-decay 降权护栏，自动将战法权重下调至 0.50x 并收紧入场门槛。",
+            })
+        elif st["triggered"] >= 5 and wr is not None and wr < 48.0:
+            pb_status = "DEGRADING"
+            pb_w = 0.85
+        elif st["triggered"] >= 4 and wr is not None and wr >= 65.0 and avg_p > 0:
+            pb_status = "HEALTHY_BOOST"
+            pb_w = 1.10
+        else:
+            pb_status = "HEALTHY"
+            pb_w = 1.0
+        playbook_weights[pb] = pb_w
+        playbook_summary.append({
+            "playbook": pb,
+            "total": st["total"],
+            "triggered": st["triggered"],
+            "win_rate": wr,
+            "avg_cp_pnl": avg_p,
+            "status": pb_status,
+            "weight": pb_w,
+        })
+    playbook_summary.sort(key=lambda x: x["total"], reverse=True)
+
     if not insights:
         insights.append({
             "type": "info",
-            "title": "账本持续积累中：已开启 30m+1D 双周期共振与宁缺毋滥硬门槛",
-            "detail": "随着每日自动扫描不断记录历史推荐，系统将按实盘触发胜率与盈亏自动加权高胜率板块、降权易跳空板块。",
+            "title": "账本持续积累中：已开启 15-Skill CIO 五级风控 + 30m/1D 双周期共振与宁缺毋滥硬门槛",
+            "detail": "随着每日自动扫描不断记录历史推荐，系统将按实盘触发胜率与盈亏自动加权高胜率板块/战法、降权衰减或易跳空板块。",
         })
 
     ledger["adaptive_weights"] = adaptive_weights
+    ledger["playbook_weights"] = playbook_weights
 
     sector_summary = []
     for sec, st in sector_map.items():
@@ -425,6 +465,7 @@ def update_and_analyze_ledger(ledger):
             for k, v in dir_map.items()
         },
         "by_sector": sector_summary,
+        "by_playbook": playbook_summary,
         "insights": insights,
         "entries": list(reversed(entries[-60:])),  # Latest 60 entries for web UI
     }
