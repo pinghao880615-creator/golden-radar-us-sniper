@@ -19,6 +19,16 @@ try:
 except ImportError:
     ledger_engine = None
 
+try:
+    import orb_radar
+except ImportError:
+    orb_radar = None
+
+try:
+    import mtf_trend_engine
+except ImportError:
+    mtf_trend_engine = None
+
 # 严格覆盖用户指定的 10 大美股主题板块（240+ 只核心标的 + 新上市热门 IPO）
 SECTOR_UNIVERSE = {
     "Nasdaq 100": [
@@ -926,8 +936,21 @@ def main():
     breadth_pct = round(above_50_cnt / max(total_valid, 1) * 100.0, 1)
 
     spy_ema10 = ema([b["c"] for b in spy_bars], 10)[-1] if len(spy_bars) >= 10 else spy_px
+    spy_ema20 = ema([b["c"] for b in spy_bars], 20)[-1] if len(spy_bars) >= 20 else spy_px
+    qqq_ema20 = ema([b["c"] for b in qqq_bars], 20)[-1] if len(qqq_bars) >= 20 else qqq_px
     vix_sma5 = statistics.mean([b["c"] for b in vix_bars[-5:]]) if len(vix_bars) >= 5 else vix_px
     mkt_recovering = (spy_px > spy_ema10) and (vix_px < vix_sma5 or vix_chg < -2.0)
+
+    # Oliver Kell 20 EMA Index Cycle Filter
+    if spy_px > spy_ema20 and qqq_px > qqq_ema20:
+        kell_mkt_state = "BULL"
+        kell_mkt_zh = f"🟢 Kell 20EMA门控：SPY(${spy_ema20:.1f}) & QQQ(${qqq_ema20:.1f}) 均站上 20EMA，允许正常波段进攻"
+    elif spy_px < spy_ema20 and qqq_px < qqq_ema20:
+        kell_mkt_state = "CORRECTION"
+        kell_mkt_zh = f"🔴 Kell 20EMA门控：SPY & QQQ 双双跌破 20EMA，进入调整期（多单总仓位≤30%或顺势做空）"
+    else:
+        kell_mkt_state = "MIXED"
+        kell_mkt_zh = f"🟡 Kell 20EMA门控：SPY(${spy_ema20:.1f}) 与 QQQ(${qqq_ema20:.1f}) 20EMA 分化，轻仓精选强共振股"
 
     if spy_px > spy_ma50 and vix_px < 19.5 and breadth_pct >= 52:
         risk_gate = "GREEN"
@@ -1344,6 +1367,36 @@ def main():
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "picks_ledger.json"), "w", encoding="utf-8") as lf:
             json.dump(ledger_obj, lf, ensure_ascii=False, indent=2)
 
+    # Intraday 5m ORB Dual Radar synced with today's Golden Radar elite picks + Watchlist
+    intraday_orb = None
+    mtf_trends = []
+    orb_ctx_data = {
+        "market_date": mkt_date,
+        "market": {"risk_gate": risk_gate, "gate_label": gate_label},
+        "longs": final_longs,
+        "shorts": final_shorts,
+    }
+    if orb_radar:
+        print(f"[5/6] Scanning 5m Intraday ORB Dual Radar (Watchlist + Today's Golden Radar Picks)...")
+        try:
+            intraday_orb = orb_radar.scan_orb_watchlist(
+                scan_data=orb_ctx_data,
+                include_golden_picks=True,
+            )
+        except Exception as e:
+            print(f"[ORB] Intraday ORB scan skipped due to error: {e}")
+
+    if mtf_trend_engine:
+        print(f"[6/6] Scanning 7-Timeframe (5m/15m/30m/1h/4h/1D/1W) Trend & Stop-Loss Matrix...")
+        try:
+            ctx = orb_radar.load_golden_radar_context(orb_ctx_data) if orb_radar else {"picks_map": {}, "pick_symbols": []}
+            mtf_syms = list((intraday_orb or {}).get("config", {}).get("watchlist") or [])
+            if not mtf_syms:
+                mtf_syms = ["SPY", "QQQ", "NVDA", "TSLA"] + list(ctx.get("pick_symbols") or [])
+            mtf_trends = mtf_trend_engine.scan_mtf_batch(mtf_syms, picks_map=ctx.get("picks_map") or {})
+        except Exception as e:
+            print(f"[MTF] 7-TF scan skipped due to error: {e}")
+
     output = {
         "generated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
         "generated_at_myt": now_myt.strftime("%Y-%m-%d %H:%M MYT"),
@@ -1355,8 +1408,10 @@ def main():
             "risk_gate": risk_gate,
             "gate_label": gate_label,
             "gate_zh": gate_zh,
-            "spy": {"price": round(spy_px, 2), "chg": spy_chg, "ma50": round(spy_ma50, 2)},
-            "qqq": {"price": round(qqq_px, 2), "chg": qqq_chg},
+            "kell_mkt_state": kell_mkt_state,
+            "kell_mkt_zh": kell_mkt_zh,
+            "spy": {"price": round(spy_px, 2), "chg": spy_chg, "ma50": round(spy_ma50, 2), "ema20": round(spy_ema20, 2)},
+            "qqq": {"price": round(qqq_px, 2), "chg": qqq_chg, "ema20": round(qqq_ema20, 2)},
             "vix": {"price": round(vix_px, 2), "chg": vix_chg},
             "tnx": {"price": round(tnx_px, 2)},
             "breadth_pct": breadth_pct,
@@ -1371,6 +1426,8 @@ def main():
         "longs": final_longs,
         "shorts": final_shorts,
         "ledger": ledger_summary,
+        "intraday_orb": intraday_orb,
+        "mtf_trends": mtf_trends,
     }
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -1399,6 +1456,10 @@ def main():
         tpl = open(tpl_path, encoding="utf-8").read()
         safe_json = min_str.replace("</", "<\\/")
         built_html = tpl.replace("/*__LIVE_DATA__*/null", safe_json, 1)
+        pine_path = os.path.join(base_dir, "pine", "orb_dual_radar_v5.pine")
+        if os.path.exists(pine_path):
+            pine_json = json.dumps(open(pine_path, encoding="utf-8").read(), ensure_ascii=False).replace("</", "<\\/")
+            built_html = built_html.replace('/*__PINE_ORB__*/""', pine_json, 1)
         os.makedirs(os.path.join(base_dir, "docs"), exist_ok=True)
         for target in (os.path.join(base_dir, "index.html"), os.path.join(base_dir, "docs", "index.html")):
             with open(target, "w", encoding="utf-8") as f:

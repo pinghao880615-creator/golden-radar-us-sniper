@@ -1,0 +1,230 @@
+//@version=5
+indicator("黄金雷达 × 冠军策略全时段 ORB + AVWAP + EMA9/21 [修复增强版]", overlay=true)
+
+// ================= 1. 账户与冠军风控参数 =================
+accountEquity = input.float(50000, "账户总资金 ($)", minval=100)
+riskPct       = input.float(0.5, "单笔基准风险 (%) [冠军保守0.5% / 标准1.0%]", minval=0.1, maxval=5.0, step=0.1) / 100.0
+riskGateMult  = input.float(1.0, "Market Risk Gate 仓位系数 (RED多0.3/空0.65, GREEN 1.0)", minval=0.1, maxval=1.0, step=0.05)
+fullDayMode   = input.bool(true, "全天 RTH 模式 (09:45-16:00 ET；关闭则仅 09:45-12:00)")
+atrLen        = input.int(14, "ATR 周期", minval=1)
+atrMult1      = input.float(0.5, "首次入场止损 ATR 缓冲", step=0.1)
+atrMult2      = input.float(0.2, "二次入场止损 ATR 缓冲", step=0.1)
+sweepMaxBars  = input.int(3, "洗盘观察窗口 (根 5m K线)", minval=1, maxval=10)
+rrRatio       = input.float(2.0, "参考止盈盈亏比 (R:R)", minval=1.0, step=0.1)
+rthVwapOnly   = input.bool(true, "VWAP 从美东 09:30 RTH 重置 (与 Python 雷达严格对齐)")
+showEmas      = input.bool(true, "显示冠军 EMA 9 / EMA 21")
+showPrevAvwap = input.bool(true, "显示昨收 Anchored VWAP (Brian Shannon / Lance Breitstein)")
+
+// ================= 2. 美东时间窗口 =================
+isRthSession   = not na(time(timeframe.period, "0930-1600", "America/New_York"))
+isOrbSession   = not na(time(timeframe.period, "0930-0945", "America/New_York"))
+isTradeSession = not na(time(timeframe.period, fullDayMode ? "0945-1600" : "0945-1200", "America/New_York"))
+isExitWarning  = not na(time(timeframe.period, fullDayMode ? "1550-1600" : "1155-1200", "America/New_York"))
+isNewDay       = ta.change(time("D", "America/New_York")) != 0
+isRthStart     = isRthSession and not isRthSession[1]
+isRthEnd       = not isRthSession and isRthSession[1]
+
+// ================= 3. 核心指标 (RTH VWAP / 昨收 AVWAP / EMA9 & 21 / 20日 ADR%) =================
+var float cumPV = 0.0
+var float cumV  = 0.0
+if isRthStart or (not rthVwapOnly and isNewDay)
+    cumPV := 0.0
+    cumV  := 0.0
+if not rthVwapOnly or isRthSession
+    cumPV += hlc3 * volume
+    cumV  += volume
+
+vwapVal = rthVwapOnly ? (cumV > 0 ? cumPV / cumV : hlc3) : ta.vwap(hlc3)
+
+// Prev-Close Anchored VWAP (resets at prior day 16:00 ET close)
+var float prevCumPV = 0.0
+var float prevCumV  = 0.0
+if isRthEnd
+    prevCumPV := hlc3 * volume
+    prevCumV  := volume
+else
+    prevCumPV += hlc3 * volume
+    prevCumV  += volume
+prevAvwap = prevCumV > 0 ? prevCumPV / prevCumV : hlc3
+
+atrVal = ta.atr(atrLen)
+ema9   = ta.ema(close, 9)
+ema21  = ta.ema(close, 21)
+
+// Qullamaggie 20-Day ADR% (Daily Range / Daily Low)
+adr20Pct = request.security(syminfo.tickerid, "D", ta.sma((high - low) / low * 100.0, 20), lookahead=barmerge.lookahead_off)
+adr20Usd = close * (adr20Pct / 100.0)
+
+plot(rthVwapOnly and not isRthSession ? na : vwapVal, "RTH VWAP", color=color.orange, linewidth=2, style=plot.style_linebr)
+plot(showPrevAvwap ? prevAvwap : na, "昨收 AVWAP", color=color.new(color.fuchsia, 25), linewidth=1, style=plot.style_stepline)
+plot(showEmas ? ema9 : na,  "EMA 9 (Luk/Gajjala)",  color=color.new(color.aqua, 15), linewidth=1)
+plot(showEmas ? ema21 : na, "EMA 21 (Luk/Gajjala)", color=color.new(color.yellow, 25), linewidth=1)
+
+// ================= 4. 双向状态机变量（修复：强制每方向最多二次入场 1 次） =================
+var float orbHigh          = na
+var float orbLow           = na
+var bool  orbReady         = false
+
+var bool  longFired        = false
+var bool  longSweepWatch   = false
+var int   longSweepBars    = 0
+var float sweepLow         = na
+var bool  longReentryDone  = false
+
+var bool  shortFired       = false
+var bool  shortSweepWatch  = false
+var int   shortSweepBars   = 0
+var float sweepHigh        = na
+var bool  shortReentryDone = false
+
+var string activeDir    = "无信号"
+var string signalStatus = "等待 09:45 ORB 形成..."
+var float  recEntry     = na
+var float  recStop      = na
+var float  recTarget    = na
+var int    recQty       = 0
+
+if isNewDay or isRthStart
+    orbHigh          := na
+    orbLow           := na
+    orbReady         := false
+    longFired        := false
+    longSweepWatch   := false
+    longSweepBars    := 0
+    sweepLow         := na
+    longReentryDone  := false
+    shortFired       := false
+    shortSweepWatch  := false
+    shortSweepBars   := 0
+    sweepHigh        := na
+    shortReentryDone := false
+    activeDir        := "无信号"
+    signalStatus     := "等待 09:45 ORB 形成..."
+    recEntry         := na
+    recStop          := na
+    recTarget        := na
+    recQty           := 0
+
+if isOrbSession
+    orbHigh      := na(orbHigh) ? high : math.max(orbHigh, high)
+    orbLow       := na(orbLow)  ? low  : math.min(orbLow, low)
+    orbReady     := true
+    signalStatus := "正在构建 15m 开盘区间..."
+
+pOrbH = plot(orbReady and (isOrbSession or isTradeSession) ? orbHigh : na, "ORB High", color=color.green, style=plot.style_linebr, linewidth=2)
+pOrbL = plot(orbReady and (isOrbSession or isTradeSession) ? orbLow  : na, "ORB Low",  color=color.red,   style=plot.style_linebr, linewidth=2)
+fill(pOrbH, pOrbL, color=color.new(color.aqua, 92), title="ORB 区间带")
+
+// ================= 5. 双向信号扫描（仅收盘确认触发） =================
+bool trigLong1  = false
+bool trigLong2  = false
+bool trigShort1 = false
+bool trigShort2 = false
+
+float effRiskUsd = accountEquity * riskPct * riskGateMult
+
+if isTradeSession and orbReady and barstate.isconfirmed
+    // ---------- A. 做多逻辑 (Long) ----------
+    if not longFired and close > orbHigh and close > vwapVal
+        trigLong1    := true
+        longFired    := true
+        activeDir    := "做多 (LONG)"
+        recEntry     := close
+        recStop      := low - (atrMult1 * atrVal)
+        float risk   = recEntry - recStop
+        recTarget    := recEntry + (risk * rrRatio)
+        recQty       := risk > 0 ? int(math.floor(effRiskUsd / risk)) : 0
+        signalStatus := "【多头1】首次突破做多"
+    else if longFired and not longReentryDone and not longSweepWatch and close < orbHigh
+        longSweepWatch := true
+        longSweepBars  := 0
+        sweepLow       := low
+        signalStatus   := "多头警告：跌破ORB，观察假跌破..."
+    else if longSweepWatch
+        longSweepBars += 1
+        sweepLow      := math.min(sweepLow, low)
+        if longSweepBars > sweepMaxBars
+            longSweepWatch  := false
+            longReentryDone := true
+            signalStatus    := "多头洗盘观察超时失效（不再追多）"
+        else if close > orbHigh and close > vwapVal
+            trigLong2       := true
+            longSweepWatch  := false
+            longReentryDone := true
+            activeDir       := "二次做多 (LONG)"
+            recEntry        := close
+            recStop         := sweepLow - (atrMult2 * atrVal)
+            float risk2     = recEntry - recStop
+            recTarget       := recEntry + (risk2 * rrRatio)
+            recQty          := risk2 > 0 ? int(math.floor(effRiskUsd / risk2)) : 0
+            signalStatus    := "【多头2】假跌破收回！二次做多"
+
+    // ---------- B. 对称做空逻辑 (Short) ----------
+    if not shortFired and close < orbLow and close < vwapVal
+        trigShort1   := true
+        shortFired   := true
+        activeDir    := "做空 (SHORT)"
+        recEntry     := close
+        recStop      := high + (atrMult1 * atrVal)
+        float risk   = recStop - recEntry
+        recTarget    := recEntry - (risk * rrRatio)
+        recQty       := risk > 0 ? int(math.floor(effRiskUsd / risk)) : 0
+        signalStatus := "【空头1】首次跌破做空"
+    else if shortFired and not shortReentryDone and not shortSweepWatch and close > orbLow
+        shortSweepWatch := true
+        shortSweepBars  := 0
+        sweepHigh       := high
+        signalStatus    := "空头警告：刺穿ORB，观察假突破..."
+    else if shortSweepWatch
+        shortSweepBars += 1
+        sweepHigh      := math.max(sweepHigh, high)
+        if shortSweepBars > sweepMaxBars
+            shortSweepWatch  := false
+            shortReentryDone := true
+            signalStatus     := "空头洗盘观察超时失效（不再追空）"
+        else if close < orbLow and close < vwapVal
+            trigShort2       := true
+            shortSweepWatch  := false
+            shortReentryDone := true
+            activeDir        := "二次做空 (SHORT)"
+            recEntry         := close
+            recStop          := sweepHigh + (atrMult2 * atrVal)
+            float risk2      = recStop - recEntry
+            recTarget        := recEntry - (risk2 * rrRatio)
+            recQty           := risk2 > 0 ? int(math.floor(effRiskUsd / risk2)) : 0
+            signalStatus     := "【空头2】假突破回落！二次做空"
+
+plotshape(trigLong1,  title="首次突破做多",   style=shape.labelup,   location=location.belowbar, color=color.green,  text="突破做多", textcolor=color.white, size=size.small)
+plotshape(trigLong2,  title="假跌破二次做多", style=shape.labelup,   location=location.belowbar, color=color.teal,   text="二次做多", textcolor=color.white, size=size.small)
+plotshape(trigShort1, title="首次跌破做空",   style=shape.labeldown, location=location.abovebar, color=color.red,    text="跌破做空", textcolor=color.white, size=size.small)
+plotshape(trigShort2, title="假突破二次做空", style=shape.labeldown, location=location.abovebar, color=color.maroon, text="二次做空", textcolor=color.white, size=size.small)
+
+// ================= 6. 右上角冠军策略人工计算器面板 =================
+var table infoTable = table.new(position.top_right, 2, 9, bgcolor=color.new(color.black, 20), border_width=1)
+if barstate.islast
+    color dirColor = str.contains(activeDir, "做多") ? color.green : (str.contains(activeDir, "做空") ? color.red : color.gray)
+    float stopAdr = (not na(recEntry) and not na(recStop) and adr20Usd > 0) ? math.abs(recEntry - recStop) / adr20Usd : na
+    string stopTxt = na(recStop) ? "-" : str.tostring(recStop, "#.##") + (not na(stopAdr) ? " (" + str.tostring(stopAdr, "#.##") + "×ADR)" : "")
+    table.cell(infoTable, 0, 0, "当前状态",     text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 0, signalStatus,   text_color=color.yellow, text_size=size.small)
+    table.cell(infoTable, 0, 1, "操作方向",     text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 1, activeDir,      text_color=dirColor, text_size=size.small)
+    table.cell(infoTable, 0, 2, "建议股数",     text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 2, str.tostring(recQty) + " 股 (" + str.tostring(riskPct * 100, "#.#") + "%×" + str.tostring(riskGateMult, "#.##") + ")", text_color=color.white, text_size=size.normal)
+    table.cell(infoTable, 0, 3, "参考入场价",   text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 3, str.tostring(recEntry, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(infoTable, 0, 4, "止损 (≤1×ADR)", text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 4, stopTxt, text_color=(not na(stopAdr) and stopAdr > 1.0) ? color.orange : color.red, text_size=size.small)
+    table.cell(infoTable, 0, 5, "参考2R止盈",   text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 5, str.tostring(recTarget, "#.##"), text_color=color.green, text_size=size.small)
+    table.cell(infoTable, 0, 6, "20日 ADR%",    text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 6, str.tostring(adr20Pct, "#.##") + "% ($" + str.tostring(adr20Usd, "#.##") + ")", text_color=adr20Pct >= 4.0 ? color.lime : color.silver, text_size=size.small)
+    table.cell(infoTable, 0, 7, "昨收 AVWAP",   text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 7, "$" + str.tostring(prevAvwap, "#.##") + (close > prevAvwap ? " (多头占优)" : " (空头压制)"), text_color=close > prevAvwap ? color.aqua : color.fuchsia, text_size=size.small)
+    table.cell(infoTable, 0, 8, "时段状态",     text_color=color.gray, text_size=size.small)
+    table.cell(infoTable, 1, 8, isExitWarning ? "即将收盘！处理日内仓位" : (fullDayMode ? "全天 RTH (09:45-16:00 ET)" : "早盘窗口 (09:45-12:00 ET)"), text_color=isExitWarning ? color.red : color.aqua, text_size=size.small)
+
+// ================= 7. 弹窗报警条件 =================
+alertcondition(trigLong1 or trigLong2,   title="ORB 做多信号提醒", message="{{ticker}} 触发 ORB 做多/二次做多信号，请查看冠军计算器面板！")
+alertcondition(trigShort1 or trigShort2, title="ORB 做空信号提醒", message="{{ticker}} 触发 ORB 做空/二次做空信号，请查看冠军计算器面板！")
+alertcondition(isExitWarning,            title="尾盘提醒",         message="即将到达收盘时间底线，请检查日内仓位！")

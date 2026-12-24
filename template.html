@@ -84,6 +84,12 @@
       <button data-tab="picks" class="tab-btn active text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         🎯 今日精选推荐
       </button>
+      <button data-tab="mtf" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        🔮 7周期趋势 & 止损诊断
+      </button>
+      <button data-tab="orb" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        ⚡ 全时段 ORB 双向雷达
+      </button>
       <button data-tab="chart" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         📊 主图黄金雷达看盘
       </button>
@@ -198,7 +204,13 @@
               <input id="calc-capital" type="number" value="10000" min="500" step="500" class="w-full text-xs font-mono px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
             </div>
             <div>
-              <label class="block text-xs text-[var(--muted-foreground)] mb-1">单笔基准风险 (%)</label>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs text-[var(--muted-foreground)]">单笔基准风险 (%)</label>
+                <div class="flex gap-1 text-[10px]">
+                  <button type="button" onclick="document.getElementById('calc-risk').value='0.5';recalcCPlus()" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer" title="Martin Luk / Qullamaggie 冠军保守档">🏆 0.5%</button>
+                  <button type="button" onclick="document.getElementById('calc-risk').value='1.0';recalcCPlus()" class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">1.0%</button>
+                </div>
+              </div>
               <input id="calc-risk" type="number" value="1.0" min="0.2" max="5" step="0.1" class="w-full text-xs font-mono px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
             </div>
           </div>
@@ -334,10 +346,243 @@
       </div>
     </section>
 
+    <!-- TAB 7: Intraday ORB Dual Radar + Anti-Sweep Re-entry -->
+    <section id="tab-orb" class="hidden space-y-4">
+      <!-- Live Battle Clock & Session Timeline -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 sm:p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="space-y-0.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-sm sm:text-base font-bold">⚡ 美股日内 ORB 双向突破 + 防洗盘二次入场雷达（今晚进、今晚出）</h2>
+              <span id="orb-phase-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full border"></span>
+            </div>
+            <p id="orb-clock-line" class="text-xs font-mono text-[var(--muted-foreground)]"></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="orb-data-date-badge" class="text-xs font-mono px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">5m 数据基准：-</span>
+            <button id="orb-refresh-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
+              🔄 刷新 5m ORB
+            </button>
+          </div>
+        </div>
+
+        <!-- 5-Stage Malaysia / ET Battle Timeline -->
+        <div id="orb-timeline" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs"></div>
+
+        <!-- Risk & Watchlist Control Bar -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-2.5 border-t border-[var(--border)] items-end">
+          <div class="lg:col-span-6 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div>
+              <label class="block text-[var(--muted-foreground)] mb-1">日内总资金 ($)</label>
+              <input id="orb-equity" type="number" value="50000" min="500" step="1000" class="w-full font-mono px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-[var(--muted-foreground)]">单笔风险 (%)</label>
+                <div class="flex gap-1 text-[10px]">
+                  <button type="button" onclick="document.getElementById('orb-risk-pct').value='0.5';renderOrbTab();if(liveServerMode)orbMutateWatchlist('config',[])" class="px-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer" title="冠军保守档">0.5%</button>
+                  <button type="button" onclick="document.getElementById('orb-risk-pct').value='1.0';renderOrbTab();if(liveServerMode)orbMutateWatchlist('config',[])" class="px-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">1%</button>
+                </div>
+              </div>
+              <input id="orb-risk-pct" type="number" value="1.0" min="0.1" max="5.0" step="0.1" class="w-full font-mono px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            </div>
+            <div class="flex flex-col justify-end">
+              <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer select-none h-[34px]">
+                <input id="orb-use-gate" type="checkbox" checked class="accent-[var(--primary)]" />
+                <span>联动大盘缩仓</span>
+              </label>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 flex flex-col justify-center">
+              <span class="text-[10px] text-[var(--muted-foreground)]">单日 2.5% 熔断线</span>
+              <span id="orb-daily-cap" class="font-mono font-bold text-[var(--error)]">$1,250</span>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 flex flex-wrap items-center justify-end gap-2 text-xs">
+            <input id="orb-add-input" type="text" placeholder="添加代码 如 AMD META..." class="font-mono uppercase px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] w-44 sm:w-52" />
+            <button id="orb-add-btn" class="font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
+              ＋ 添加监控
+            </button>
+            <button id="orb-sync-btn" class="font-semibold px-3 py-1.5 rounded-lg border border-[var(--primary)] text-[var(--primary)] bg-[var(--background)] hover:opacity-90 cursor-pointer transition">
+              ⚡ 导入今日精选股
+            </button>
+          </div>
+        </div>
+        <div id="orb-mode-hint" class="text-[11px] text-[var(--muted-foreground)]"></div>
+      </div>
+
+      <!-- KPI Summary + Filter Pills -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button data-orbfilter="ALL" class="orbpill pill-btn active text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">全部监控标的</button>
+          <button data-orbfilter="TRIGGERED" class="orbpill pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">🎯 已触发信号</button>
+          <button data-orbfilter="ALIGNED" class="orbpill pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">🔥 日线×日内共振</button>
+          <button data-orbfilter="GOLDEN" class="orbpill pill-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">⭐ 仅今日精选联动</button>
+        </div>
+        <div id="orb-summary-stats" class="text-xs font-mono text-[var(--muted-foreground)]"></div>
+      </div>
+
+      <!-- Interactive 5m ORB Chart + Selected Detail -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div id="orb-chart-pills" class="flex flex-wrap items-center gap-1.5"></div>
+          <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="orb-ov-vwap" checked class="accent-[var(--primary)]" /> VWAP</label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="orb-ov-ema" checked class="accent-[var(--primary)]" /> EMA9/20</label>
+            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="orb-ov-levels" checked class="accent-[var(--primary)]" /> 止损/2R线</label>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 xl:grid-cols-4 gap-4">
+          <div class="xl:col-span-3 space-y-2 min-w-0">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div id="orb-chart-title" class="font-semibold text-sm"></div>
+              <div id="orb-chart-hover" class="font-mono tabular-nums text-[var(--muted-foreground)]">移动鼠标查看 5m K 线、VWAP 与 ORB 信号</div>
+            </div>
+            <div class="rounded-lg border border-[var(--border)] overflow-hidden bg-[var(--background)]">
+              <canvas id="orb-canvas" height="360"></canvas>
+            </div>
+          </div>
+          <div class="space-y-3">
+            <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-2">
+              <div class="flex items-center justify-between pb-1.5 border-b border-[var(--border)]">
+                <span class="text-xs font-bold">ORB 双向人工计算器</span>
+                <span id="orb-side-badge" class="text-xs font-semibold px-2 py-0.5 rounded"></span>
+              </div>
+              <div id="orb-detail-rows" class="space-y-1.5 text-xs"></div>
+            </div>
+            <div id="orb-events-box" class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-1.5 text-xs"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Watchlist ORB Signal Cards -->
+      <div id="orb-cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+
+      <!-- Fixed TradingView Pine Script v5 + Telegram Bot Quick Guide -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold">📺 TradingView Pine Script v5（已修复二次入场限制 + RTH VWAP 对齐）</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">已同步保存至仓库 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">pine/orb_dual_radar_v5.pine</code>，在 5m 图表粘贴即可使用</p>
+            </div>
+            <button id="orb-copy-pine-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
+              📋 一键复制 Pine Script
+            </button>
+          </div>
+          <details class="text-xs">
+            <summary class="cursor-pointer text-[var(--primary)] font-medium select-none">展开查看完整 Pine Script v5 修复版源码</summary>
+            <pre id="orb-pine-code" class="mt-2 p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] overflow-x-auto max-h-72 text-[11px] font-mono leading-relaxed"></pre>
+          </details>
+        </div>
+
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5 text-xs leading-relaxed">
+          <h3 class="text-sm font-bold">🤖 Telegram 全时段 24h 推送 & 持仓防轧空盯盘</h3>
+          <div class="space-y-1.5 text-[var(--muted-foreground)]">
+            <p><strong class="text-[var(--foreground)]">① 零依赖一键启动：</strong>复制 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">.env.example</code> 为 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">.env</code> 并填入 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">TG_BOT_TOKEN</code> 与 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">TG_CHAT_ID</code>，运行 <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">./run_24h_radar.sh</code> 即可同时开启网页 + 全时段 Telegram 监控。</p>
+            <p><strong class="text-[var(--foreground)]">② 全时段覆盖：</strong>默认 <strong>04:00–20:00 ET（盘前 + 盘中全天 + 盘后）</strong>自动推送 ORB 突破、7周期强共振与持仓防反弹/止损警报；休市期间 <strong>24 小时秒回</strong> <code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/check TSLA</code> 查走势与三级止损！</p>
+            <p><strong class="text-[var(--foreground)]">③ 手机核心指令：</strong><code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/check 代码</code>（7周期诊股）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/pos SHORT TSLA 395</code>（持仓防暴涨盯盘）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/close TSLA</code>、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/sync</code>（导入今日精选）、<code class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">/mode full|rth</code>。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 8: 7-Timeframe Golden Radar Trend Prediction & Anti-Reversal Stop-Loss Diagnosis -->
+    <section id="tab-mtf" class="hidden space-y-4">
+      <!-- Top Control: Any-Stock 7-TF Lookup + Perspective Toggle + Telegram Status -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 sm:p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold">🔮 7周期黄金雷达趋势预测 & 防反走止损诊断（5m / 15m / 30m / 1h / 4h / 1D / 1W）</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">专门解决「看着在跌买跌却暴涨、找不到止损点、分不清反弹还是持续反走」——严格跑你的 TD九转 + SKSD + GVR + RSMACD + 50/150MA + ORB/VWAP 脚本</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="mtf-tg-badge" class="text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">🤖 Telegram 待配置</span>
+            <button id="mtf-tg-test-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
+              📨 测试 Telegram 推送
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-2.5 border-t border-[var(--border)] items-end">
+          <!-- Instant Ticker Lookup -->
+          <div class="lg:col-span-5 flex flex-wrap items-center gap-2 text-xs">
+            <input id="mtf-lookup-input" type="text" placeholder="输入任意美股代码 如 TSLA NVDA PLTR..." class="flex-1 min-w-[160px] font-mono uppercase px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <button id="mtf-lookup-btn" class="font-semibold px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
+              🔍 诊断 7 周期
+            </button>
+            <button id="mtf-refresh-all-btn" class="font-semibold px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
+              🔄 刷新全表
+            </button>
+          </div>
+
+          <!-- Perspective Switcher -->
+          <div class="lg:col-span-3 flex items-center gap-1.5 text-xs">
+            <button data-mtfside="SHORT" class="mtfside pill-btn active flex-1 py-2 px-2 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold cursor-pointer">
+              📉 做空防暴涨视角
+            </button>
+            <button data-mtfside="LONG" class="mtfside pill-btn flex-1 py-2 px-2 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold cursor-pointer">
+              📈 做多防破位视角
+            </button>
+          </div>
+
+          <!-- Position Watchdog Quick Add -->
+          <div class="lg:col-span-4 flex flex-wrap items-center gap-1.5 text-xs">
+            <select id="pos-dir" class="px-2 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+              <option value="SHORT">做空 SHORT</option>
+              <option value="LONG">做多 LONG</option>
+            </select>
+            <input id="pos-entry" type="number" step="0.01" placeholder="成本价 $" class="w-24 font-mono px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+            <button id="pos-watch-btn" class="flex-1 font-semibold px-3 py-2 rounded-lg border border-[var(--primary)] text-[var(--primary)] bg-[var(--background)] hover:opacity-90 cursor-pointer transition whitespace-nowrap">
+              📌 加入 24h 盯盘
+            </button>
+          </div>
+        </div>
+        <div id="mtf-status-msg" class="text-[11px] text-[var(--muted-foreground)]"></div>
+        <!-- Active Watched Positions Pills -->
+        <div id="mtf-positions-bar" class="hidden flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border)] text-xs"></div>
+      </div>
+
+      <!-- Focused Stock Deep Diagnosis Card -->
+      <div id="mtf-focus-card" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4"></div>
+
+      <!-- Full Watchlist & Golden Radar Picks 7-TF Overview Matrix -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold">📊 黄金雷达精选 + 观察池 · 7周期方向共振全景表（点击任意行切换深度诊断）</h3>
+          <span class="text-xs text-[var(--muted-foreground)]">重点看 5m–4h 共振方向 + 防反走风险度 + SL1 紧止损</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-2 pr-2">标的 / 现价</th>
+                <th class="py-2 px-1.5 text-center">5m</th>
+                <th class="py-2 px-1.5 text-center">15m</th>
+                <th class="py-2 px-1.5 text-center">30m</th>
+                <th class="py-2 px-1.5 text-center">1h</th>
+                <th class="py-2 px-1.5 text-center">4h</th>
+                <th class="py-2 px-1.5 text-center">1D</th>
+                <th class="py-2 px-1.5 text-center">1W</th>
+                <th class="py-2 pl-2">5周期预测</th>
+                <th class="py-2 pl-2">防反走风险</th>
+                <th class="py-2 pl-2">SL1 紧止损</th>
+              </tr>
+            </thead>
+            <tbody id="mtf-matrix-tbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
   </div>
 
   <script>
     let DATA = /*__LIVE_DATA__*/null;
+    const PINE_ORB_CODE = /*__PINE_ORB__*/"";
+    let ORB_DATA = null;
+    let MTF_ITEMS = [];
+    let POSITIONS = {};
 
     const SOP_ITEMS = [
       { id: "s1", title: "1. VOLUME 量能防刺穿确认", desc: "放量 RVOL ≥ 1.2（或黄金雷达霓虹蓝三角），或 15m 收盘实体 ≥ 40% 站稳/跌破右侧触发价，拒绝 1 分钱针刺假信号。" },
@@ -355,7 +600,11 @@
       search: "",
       selectedSymbol: null,
       sopChecked: {},
-      ledgerFilter: "ALL"
+      ledgerFilter: "ALL",
+      orbFilter: "ALL",
+      selectedOrbSymbol: null,
+      selectedMtfSymbol: null,
+      mtfSide: "SHORT"
     };
 
     function allPicks() {
@@ -396,8 +645,8 @@
         `100% 真实行情（基准日 ${DATA.market_date} 美股收盘）· 覆盖 10 大主题 ${DATA.universe_count} 只核心美股 · 最新同步：${tStr} · 每日 05:15 & 21:00 MYT 自动更新`;
 
       const kpis = [
-        { label: "标普 SPY", val: `$${m.spy.price.toFixed(2)}`, sub: `${fmtSign(m.spy.chg)} · 50MA $${m.spy.ma50.toFixed(2)}`, good: m.spy.chg >= 0 },
-        { label: "纳指 QQQ", val: `$${m.qqq.price.toFixed(2)}`, sub: `日涨跌 ${fmtSign(m.qqq.chg)}`, good: m.qqq.chg >= 0 },
+        { label: "标普 SPY", val: `$${m.spy.price.toFixed(2)}`, sub: `${fmtSign(m.spy.chg)} · 20EMA $${(m.spy.ema20 || m.spy.ma50).toFixed(1)}`, good: m.spy.chg >= 0 },
+        { label: "纳指 QQQ", val: `$${m.qqq.price.toFixed(2)}`, sub: `${fmtSign(m.qqq.chg)}${m.qqq.ema20 ? ' · 20EMA $' + m.qqq.ema20.toFixed(1) : ''}`, good: m.qqq.chg >= 0 },
         { label: "恐慌指数 VIX", val: m.vix.price.toFixed(2), sub: `${fmtSign(m.vix.chg)} · ${m.vix.price >= 24.5 ? "高波动警戒" : "温和"}`, good: m.vix.price < 20 },
         { label: "市场宽度 (>50MA)", val: `${m.breadth_pct}%`, sub: `10Y美债 ${m.tnx.price.toFixed(2)}%`, good: m.breadth_pct >= 50 }
       ];
@@ -411,7 +660,8 @@
       `).join("");
 
       document.getElementById("market-zh").innerHTML =
-        `<span class="font-semibold">今日大白话策略：</span>${m.gate_zh}`;
+        `<span class="font-semibold">今日大白话策略：</span>${m.gate_zh}`
+        + (m.kell_mkt_zh ? `<div class="mt-1 text-[11px] font-medium text-[var(--muted-foreground)]">${m.kell_mkt_zh}</div>` : "");
 
       document.getElementById("macro-chips").innerHTML = (m.macro_events || []).map(ev => `
         <span class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]" title="${ev.impact}">
@@ -541,12 +791,18 @@
           </div>
 
           <!-- Action Buttons -->
-          <div class="grid grid-cols-2 gap-2 pt-1">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
             <button onclick="openInChart('${p.symbol}')" class="text-xs font-semibold py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
-              📊 主图黄金雷达看盘
+              📊 雷达看盘
+            </button>
+            <button onclick="openInMtf('${p.symbol}', '${p.direction}')" class="text-xs font-semibold py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
+              🔮 7周期止损
+            </button>
+            <button onclick="openInOrb('${p.symbol}')" class="text-xs font-semibold py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
+              ⚡ 5m ORB
             </button>
             <button onclick="openInCalc('${p.symbol}')" class="text-xs font-semibold py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
-              🧮 一键算仓位/股数
+              🧮 算仓位
             </button>
           </div>
         </article>`;
@@ -1069,12 +1325,20 @@
     function switchTab(tab) {
       state.tab = tab;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-      ["picks", "chart", "calc", "backtest", "ledger", "sop"].forEach(t => {
-        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+      ["picks", "mtf", "orb", "chart", "calc", "backtest", "ledger", "sop"].forEach(t => {
+        const el = document.getElementById("tab-" + t);
+        if (el) el.classList.toggle("hidden", t !== tab);
       });
       if (tab === "chart") {
         renderChartStockPills();
         requestAnimationFrame(() => renderChartPanel());
+      }
+      if (tab === "mtf") {
+        renderMtfTab();
+      }
+      if (tab === "orb") {
+        renderOrbTab();
+        requestAnimationFrame(() => drawOrbChart(-1));
       }
       if (tab === "calc") recalcCPlus();
     }
@@ -1082,6 +1346,25 @@
     function openInChart(sym) {
       state.selectedSymbol = sym;
       switchTab("chart");
+    }
+
+    function openInMtf(sym, side = null) {
+      state.selectedMtfSymbol = sym;
+      if (side === "LONG" || side === "SHORT") {
+        state.mtfSide = side;
+        document.querySelectorAll("[data-mtfside]").forEach(x => x.classList.toggle("active", x.dataset.mtfside === side));
+      }
+      switchTab("mtf");
+      if (liveServerMode && !MTF_ITEMS.some(x => x.symbol === sym)) {
+        mtfLookupSingle(sym);
+      }
+    }
+
+    function openInOrb(sym) {
+      state.selectedOrbSymbol = sym;
+      state.orbFilter = "ALL";
+      document.querySelectorAll("[data-orbfilter]").forEach(x => x.classList.toggle("active", x.dataset.orbfilter === "ALL"));
+      switchTab("orb");
     }
 
     function openInCalc(sym) {
@@ -1156,6 +1439,1014 @@
       }).join("") || "<tr><td colspan='9' class='py-6 text-center text-[var(--muted-foreground)]'>当前筛选条件下暂无历史记录</td></tr>";
     }
 
+
+    // --- TAB 7: Full-Session ORB Dual Radar + Anti-Sweep Re-entry ---
+    let orbChartGeo = null;
+
+    function getOrbParams() {
+      const equity = Math.max(100, Number(document.getElementById("orb-equity")?.value || 50000));
+      const riskPct = Math.max(0.1, Math.min(5.0, Number(document.getElementById("orb-risk-pct")?.value || 1.0)));
+      const useGate = !!document.getElementById("orb-use-gate")?.checked;
+      const riskGate = (DATA && DATA.market && DATA.market.risk_gate) || (ORB_DATA && ORB_DATA.config && ORB_DATA.config.risk_gate) || "YELLOW";
+      return { equity, riskPct, useGate, riskGate };
+    }
+
+    function calcOrbSizing(ev) {
+      if (!ev) return { qty: 0, riskUsd: 0, mult: 1.0, posVal: 0 };
+      const { equity, riskPct, useGate, riskGate } = getOrbParams();
+      let mult = 1.0;
+      if (useGate) {
+        if (riskGate === "RED") mult = ev.direction === "LONG" ? 0.30 : 0.65;
+        else if (riskGate === "YELLOW") mult = 0.70;
+      }
+      const riskUsd = equity * (riskPct / 100.0) * mult;
+      const rps = Math.max(0.01, Number(ev.risk_per_share || Math.abs(ev.entry - ev.stop)));
+      const qty = Math.floor(riskUsd / rps);
+      return { qty, riskUsd, mult, posVal: qty * ev.entry };
+    }
+
+    function updateOrbBattleClock() {
+      const badge = document.getElementById("orb-phase-badge");
+      const clockLine = document.getElementById("orb-clock-line");
+      const tl = document.getElementById("orb-timeline");
+      if (!badge || !clockLine || !tl) return;
+
+      const now = new Date();
+      const etParts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          year: "numeric", month: "2-digit", day: "2-digit",
+          hour: "2-digit", minute: "2-digit", second: "2-digit",
+          weekday: "short", timeZoneName: "short", hour12: false
+        }).formatToParts(now).map(p => [p.type, p.value])
+      );
+      const mytStr = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kuala_Lumpur",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      }).format(now);
+
+      const isDst = (etParts.timeZoneName || "").includes("EDT");
+      const hh = Number(etParts.hour === "24" ? 0 : etParts.hour);
+      const mm = Number(etParts.minute);
+      const mins = hh * 60 + mm;
+      const isWeekend = etParts.weekday === "Sat" || etParts.weekday === "Sun";
+
+      let activeIdx = -1;
+      let label = "", col = "var(--muted-foreground)";
+      if (isWeekend) {
+        label = "美股周末休市 · 24h 可 /check 查股";
+      } else if (mins < 4 * 60) {
+        label = "盘前待命 · 04:00 ET 启动全时段推送";
+      } else if (mins < 9 * 60 + 30) {
+        activeIdx = 0; label = "🌅 盘前 ETH 监控中 (04:00–09:30 ET)"; col = "var(--warning)";
+      } else if (mins < 9 * 60 + 45) {
+        activeIdx = 1; label = "⏳ ORB 构建中 (09:30–09:45 ET)"; col = "var(--warning)";
+      } else if (mins < 12 * 60) {
+        activeIdx = 2; label = "🔥 早盘主战场 (09:45–12:00 ET)"; col = "var(--success)";
+      } else if (mins < 16 * 60) {
+        activeIdx = 3; label = "⚡ 午盘/尾盘全时段监控 (12:00–16:00 ET)"; col = "var(--success)";
+      } else if (mins < 20 * 60) {
+        activeIdx = 4; label = "🌙 盘后 ETH 监控中 (16:00–20:00 ET)"; col = "var(--warning)";
+      } else {
+        label = "盘后已结束 · 24h 支持 /check 随时诊股";
+      }
+
+      badge.textContent = label;
+      badge.style.color = col;
+      badge.style.borderColor = `color-mix(in srgb, ${col} 45%, var(--border))`;
+      badge.style.background = `color-mix(in srgb, ${col} 12%, transparent)`;
+
+      clockLine.textContent =
+        `🇲🇾 马来西亚 ${mytStr} MYT  |  🇺🇸 美东 ${etParts.year}-${etParts.month}-${etParts.day} ${etParts.hour}:${etParts.minute}:${etParts.second} ${etParts.timeZoneName}（全时段 04:00–20:00 ET · ${isDst ? "夏令时" : "冬令时"}）`;
+
+      const stages = isDst ? [
+        { t: "16:00–21:30 MYT", et: "04:00–09:30 ET", name: "① 盘前 ETH 监控", desc: "PMH/PML + 7周期预警" },
+        { t: "21:30–21:45 MYT", et: "09:30–09:45 ET", name: "② 构建 15m ORB", desc: "锁定开盘高低边界" },
+        { t: "21:45–00:00 MYT", et: "09:45–12:00 ET", name: "③ 早盘主战场", desc: "ORB突破 + 二次入场" },
+        { t: "00:00–04:00 MYT", et: "12:00–16:00 ET", name: "④ 午盘/尾盘全天", desc: "7周期共振 + 防反走止损" },
+        { t: "04:00–08:00 MYT", et: "16:00–20:00 ET", name: "⑤ 盘后 ETH 监控", desc: "财报异动 + 24h /check" }
+      ] : [
+        { t: "17:00–22:30 MYT", et: "04:00–09:30 ET", name: "① 盘前 ETH 监控", desc: "PMH/PML + 7周期预警" },
+        { t: "22:30–22:45 MYT", et: "09:30–09:45 ET", name: "② 构建 15m ORB", desc: "锁定开盘高低边界" },
+        { t: "22:45–01:00 MYT", et: "09:45–12:00 ET", name: "③ 早盘主战场", desc: "ORB突破 + 二次入场" },
+        { t: "01:00–05:00 MYT", et: "12:00–16:00 ET", name: "④ 午盘/尾盘全天", desc: "7周期共振 + 防反走止损" },
+        { t: "05:00–09:00 MYT", et: "16:00–20:00 ET", name: "⑤ 盘后 ETH 监控", desc: "财报异动 + 24h /check" }
+      ];
+
+      tl.innerHTML = stages.map((s, idx) => {
+        const isAct = idx === activeIdx;
+        const bc = isAct ? ((idx === 2 || idx === 3) ? "var(--success)" : "var(--primary)") : "var(--border)";
+        return `
+          <div class="rounded-lg border px-2.5 py-2 bg-[var(--background)]" style="border-color:${bc};${isAct ? `box-shadow:0 0 0 1px ${bc} inset;` : ''}">
+            <div class="font-semibold flex items-center justify-between gap-1">
+              <span>${s.name}</span>
+              ${isAct ? '<span class="text-[10px] px-1 rounded" style="background:color-mix(in srgb, var(--primary) 20%, transparent);color:var(--primary)">当前</span>' : ''}
+            </div>
+            <div class="font-mono text-[11px] text-[var(--muted-foreground)] mt-0.5">${s.t}</div>
+            <div class="text-[11px] text-[var(--muted-foreground)]">${s.desc}</div>
+          </div>`;
+      }).join("");
+    }
+
+    function getOrbItemsFiltered() {
+      const items = (ORB_DATA && ORB_DATA.items) || [];
+      return items.filter(it => {
+        if (state.orbFilter === "TRIGGERED") return !!it.active_signal;
+        if (state.orbFilter === "ALIGNED") return !!(it.active_signal && it.active_signal.resonance === "ALIGNED");
+        if (state.orbFilter === "GOLDEN") return !!it.daily_bias;
+        return true;
+      });
+    }
+
+    function selectOrbSymbol(sym) {
+      state.selectedOrbSymbol = sym;
+      renderOrbChartHeaderAndPanel();
+      requestAnimationFrame(() => drawOrbChart(-1));
+    }
+
+    function renderOrbTab() {
+      if (!ORB_DATA && DATA && DATA.intraday_orb) {
+        ORB_DATA = DATA.intraday_orb;
+        const c = ORB_DATA.config || {};
+        if (c.equity) document.getElementById("orb-equity").value = c.equity;
+        if (c.risk_pct) document.getElementById("orb-risk-pct").value = c.risk_pct;
+        if (typeof c.apply_risk_gate === "boolean") document.getElementById("orb-use-gate").checked = c.apply_risk_gate;
+      }
+
+      const pineEl = document.getElementById("orb-pine-code");
+      if (pineEl && !pineEl.textContent) {
+        pineEl.textContent = PINE_ORB_CODE || "// 请查看仓库 pine/orb_dual_radar_v5.pine";
+      }
+
+      updateOrbBattleClock();
+
+      const { equity, riskPct, useGate, riskGate } = getOrbParams();
+      document.getElementById("orb-daily-cap").textContent = `$${(equity * 0.025).toLocaleString(undefined, { maximumFractionDigits: 0 })} / 连亏3笔`;
+      document.getElementById("orb-mode-hint").textContent = liveServerMode
+        ? `🟢 本地实时引擎已连接 (server.py)：支持 3 秒一键重扫 5m ORB、网页增删 Watchlist 并与 Telegram Bot 共享 watchlist_config.json；当前风险门控 ${riskGate}（${useGate ? "已叠加缩仓系数" : "标准 1% 固定风险"}）。`
+        : `☁️ 云端静态看板模式：已载入最新交易日 5m ORB 完整回放快照，修改上方资金/风险比例可实时重算全部股数；本地运行 python3 server.py 即可解锁盘中秒级重扫与自定义加股。`;
+
+      if (!ORB_DATA || !(ORB_DATA.items || []).length) {
+        document.getElementById("orb-cards-grid").innerHTML =
+          `<div class="col-span-full text-center py-8 text-xs text-[var(--muted-foreground)] bg-[var(--card)] border border-[var(--border)] rounded-xl">暂无 5m ORB 数据，请点击右上角「🔄 刷新 5m ORB」或运行 scanner.py。</div>`;
+        return;
+      }
+
+      document.getElementById("orb-data-date-badge").textContent =
+        `5m 基准日：${ORB_DATA.orb_date || "-"} · 更新 ${ORB_DATA.generated_at_myt || "-"}`;
+
+      const allItems = ORB_DATA.items || [];
+      const trigCnt = allItems.filter(x => x.active_signal).length;
+      const alignedCnt = allItems.filter(x => x.active_signal && x.active_signal.resonance === "ALIGNED").length;
+      const reCnt = allItems.filter(x => x.status_code === "LONG_2" || x.status_code === "SHORT_2").length;
+      document.getElementById("orb-summary-stats").textContent =
+        `监控 ${allItems.length} 只 · 触发 ${trigCnt} 只 · 共振 ${alignedCnt} 只 · 洗盘二次入场 ${reCnt} 只 · 单笔基准 $${(equity * riskPct / 100).toFixed(0)}`;
+
+      if (!state.selectedOrbSymbol || !allItems.some(x => x.symbol === state.selectedOrbSymbol)) {
+        state.selectedOrbSymbol = allItems[0].symbol;
+      }
+
+      renderOrbChartHeaderAndPanel();
+      renderOrbCards();
+    }
+
+    function renderOrbChartHeaderAndPanel() {
+      const allItems = (ORB_DATA && ORB_DATA.items) || [];
+      if (!allItems.length) return;
+      const item = allItems.find(x => x.symbol === state.selectedOrbSymbol) || allItems[0];
+      state.selectedOrbSymbol = item.symbol;
+
+      document.getElementById("orb-chart-pills").innerHTML = allItems.map(x => {
+        const active = x.symbol === state.selectedOrbSymbol;
+        const dot = x.status_code === "LONG_1" || x.status_code === "LONG_2" ? "🟢"
+          : x.status_code === "SHORT_1" || x.status_code === "SHORT_2" ? "🔴"
+          : (x.status_code || "").startsWith("WATCH_") ? "👀" : "⚪";
+        return `<button onclick="selectOrbSymbol('${x.symbol}')" class="pill-btn ${active ? 'active' : ''} text-xs font-mono font-semibold px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">${dot} ${x.symbol}</button>`;
+      }).join("");
+
+      const bias = item.daily_bias;
+      const biasTag = bias ? ` · 黄金雷达日线: ${bias.direction === "LONG" ? "📈做多" : "📉做空"} (${bias.sector})` : " · 核心高流动性观察";
+      document.getElementById("orb-chart-title").textContent =
+        `${item.symbol} (${item.trading_date || "-"} 5m RTH) · 现价 $${Number(item.price || 0).toFixed(2)} (${fmtSign(item.chg_pct || 0)})${biasTag}`;
+
+      const sig = item.active_signal;
+      const sideBadge = document.getElementById("orb-side-badge");
+      if (sig) {
+        const isL = sig.direction === "LONG";
+        sideBadge.textContent = sig.type.endsWith("_2") ? (isL ? "二次做多" : "二次做空") : (isL ? "做多 LONG" : "做空 SHORT");
+        sideBadge.style.color = isL ? "var(--success)" : "var(--error)";
+        sideBadge.style.background = `color-mix(in srgb, ${isL ? 'var(--success)' : 'var(--error)'} 15%, transparent)`;
+      } else {
+        sideBadge.textContent = "等待突破";
+        sideBadge.style.color = "var(--muted-foreground)";
+        sideBadge.style.background = "var(--card)";
+      }
+
+      const { equity } = getOrbParams();
+      const sz = calcOrbSizing(sig);
+      const cashMax = (sig && sig.entry > 0) ? Math.floor(equity / sig.entry) : 0;
+      const qtyLabel = sig
+        ? (sz.posVal > equity
+            ? `${sz.qty} 股 (现金上限 ${cashMax} 股 · ${(sz.posVal / equity).toFixed(1)}x)`
+            : `${sz.qty} 股 (${sz.mult}x · 风险 $${sz.riskUsd.toFixed(0)})`)
+        : "0 股 (空仓等待)";
+      const out = item.sim_outcome;
+      const outLabel = out ? ({
+        HIT_2R: `✅ 触及 2R 止盈 (${out.exit_hm} ET · ${fmtSign(out.pnl_pct)} / +${out.r_mult}R)`,
+        STOPPED: `🛑 触发止损 (${out.exit_hm} ET · ${fmtSign(out.pnl_pct)} / ${out.r_mult}R)`,
+        TIME_EXIT: `⏰ 11:55 时间平仓 (${fmtSign(out.pnl_pct)} / ${out.r_mult >= 0 ? '+' : ''}${out.r_mult}R)`,
+        OPEN: `⏳ 持仓观察中 (${fmtSign(out.pnl_pct)} / ${out.r_mult >= 0 ? '+' : ''}${out.r_mult}R)`
+      }[out.state] || "-") : "未触发入场";
+
+      const rows = [
+        ["当前状态", item.status_zh || "-", sig ? (sig.direction === "LONG" ? "var(--success)" : "var(--error)") : "var(--warning)"],
+        ["15m ORB 区间", item.orb_high ? `$${item.orb_low.toFixed(2)} – $${item.orb_high.toFixed(2)} (${item.orb_range_pct}%)` : "待锁定", "var(--primary)"],
+        ["VWAP / ATR14", `$${Number(item.vwap || 0).toFixed(2)} / $${Number(item.atr14 || 0).toFixed(2)}`, "var(--foreground)"],
+        ["建议操作股数", qtyLabel, sz.posVal > equity ? "var(--warning)" : "var(--foreground)"],
+        ["参考入场价", sig ? `$${sig.entry.toFixed(2)} (${sig.hm} ET)` : "-", "var(--foreground)"],
+        ["抗洗盘止损价", sig ? `$${sig.stop.toFixed(2)} (-${sig.risk_pct_price}%)` : "-", "var(--error)"],
+        ["参考 2R 止盈", sig ? `$${sig.tp_2r.toFixed(2)}` : "-", "var(--success)"],
+        ["截至12点模拟结果", outLabel, out && out.pnl_pct > 0 ? "var(--success)" : out && out.pnl_pct < 0 ? "var(--error)" : "var(--muted-foreground)"]
+      ];
+      document.getElementById("orb-detail-rows").innerHTML = rows.map(([k, v, col]) => `
+        <div class="flex items-center justify-between gap-2 py-0.5">
+          <span class="text-[var(--muted-foreground)] shrink-0">${k}</span>
+          <span class="font-mono font-semibold text-right" style="color:${col}">${v}</span>
+        </div>
+      `).join("");
+
+      const evs = item.events || [];
+      document.getElementById("orb-events-box").innerHTML = `
+        <div class="font-bold text-[var(--foreground)]">📜 当日全时段 09:45–16:00 ET 信号流水</div>
+        ${evs.length ? evs.map(e => {
+          const esz = calcOrbSizing(e);
+          const col = e.direction === "LONG" ? "var(--success)" : "var(--error)";
+          return `<div class="p-2 rounded border border-[var(--border)] bg-[var(--card)] space-y-0.5">
+            <div class="flex items-center justify-between font-mono font-semibold" style="color:${col}">
+              <span>${e.type} @ ${e.hm} ET</span>
+              <span>${esz.qty} 股</span>
+            </div>
+            <div class="font-mono text-[11px]">进 $${e.entry.toFixed(2)} | 损 $${e.stop.toFixed(2)} | 2R $${e.tp_2r.toFixed(2)}</div>
+            <div class="text-[11px] text-[var(--muted-foreground)]">${e.resonance_zh}</div>
+          </div>`;
+        }).join("") : `<div class="text-[var(--muted-foreground)]">${item.watch_note || "当日交易窗口内未出现符合 ORB + VWAP 双确认的突破信号（空仓保护本金）。"}</div>`}
+      `;
+    }
+
+    function renderOrbCards() {
+      const items = getOrbItemsFiltered();
+      const grid = document.getElementById("orb-cards-grid");
+      if (!items.length) {
+        grid.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-[var(--muted-foreground)] bg-[var(--card)] border border-[var(--border)] rounded-xl">当前筛选条件下暂无匹配标的</div>`;
+        return;
+      }
+
+      grid.innerHTML = items.map(it => {
+        const sig = it.active_signal;
+        const sz = calcOrbSizing(sig);
+        const isSel = it.symbol === state.selectedOrbSymbol;
+        const accent = sig ? (sig.direction === "LONG" ? "var(--success)" : "var(--error)") : "var(--border)";
+        const bias = it.daily_bias;
+        const epBadge = it.ep_tag
+          ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full" style="background:color-mix(in srgb, var(--primary) 20%, transparent);color:var(--primary)">${it.ep_tag.badge}</span>`
+          : "";
+        const resTag = sig
+          ? (sig.resonance === "ALIGNED"
+              ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full" style="background:color-mix(in srgb, var(--success) 18%, transparent);color:var(--success)">🔥 日线共振</span>`
+              : sig.resonance === "CONFLICT"
+                ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full" style="background:color-mix(in srgb, var(--warning) 18%, transparent);color:var(--warning)">⚠️ 逆日线轻仓</span>`
+                : `<span class="text-[11px] px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)]">日内动量</span>`)
+          : (bias
+              ? `<span class="text-[11px] px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--primary)]">⭐ 今日精选 (${bias.direction})</span>`
+              : `<span class="text-[11px] px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)]">观察池</span>`);
+
+        const delBtn = liveServerMode
+          ? `<button onclick="event.stopPropagation(); orbMutateWatchlist('del', ['${it.symbol}'])" title="移除监控" class="text-xs px-1.5 py-0.5 rounded hover:bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--error)] cursor-pointer">✕</button>`
+          : "";
+
+        return `
+        <article onclick="selectOrbSymbol('${it.symbol}')" class="card-hover bg-[var(--card)] border rounded-xl p-3.5 space-y-2.5 cursor-pointer" style="border-color:${isSel ? 'var(--primary)' : accent}">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-mono font-bold text-base">${it.symbol}</span>
+                ${resTag}
+                ${epBadge}
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${it.status_zh || "-"}</div>
+            </div>
+            <div class="flex items-start gap-1">
+              <div class="text-right font-mono">
+                <div class="font-bold text-sm">$${Number(it.price || 0).toFixed(2)}</div>
+                <div class="text-[11px]" style="color:${(it.chg_pct || 0) >= 0 ? 'var(--success)' : 'var(--error)'}">${fmtSign(it.chg_pct || 0)}</div>
+              </div>
+              ${delBtn}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5 text-[11px] font-mono bg-[var(--background)] rounded-lg p-2 border border-[var(--border)]">
+            <div><span class="text-[var(--muted-foreground)] block">ORB High</span><span class="font-semibold text-[var(--success)]">${it.orb_high ? '$' + it.orb_high.toFixed(2) : '-'}</span></div>
+            <div><span class="text-[var(--muted-foreground)] block">ORB Low</span><span class="font-semibold text-[var(--error)]">${it.orb_low ? '$' + it.orb_low.toFixed(2) : '-'}</span></div>
+            <div><span class="text-[var(--muted-foreground)] block">VWAP</span><span class="font-semibold text-[var(--warning)]">${it.vwap ? '$' + it.vwap.toFixed(2) : '-'}</span></div>
+          </div>
+
+          ${sig ? `
+          <div class="grid grid-cols-4 gap-1.5 text-[11px] font-mono">
+            <div class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)] block">建议股数</span>
+              <strong class="text-[var(--foreground)]">${sz.qty} 股</strong>
+            </div>
+            <div class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)] block">确认价</span>
+              <strong>$${sig.entry.toFixed(2)}</strong>
+            </div>
+            <div class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)] block">止损价</span>
+              <strong class="text-[var(--error)]">$${sig.stop.toFixed(2)}</strong>
+            </div>
+            <div class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)]">
+              <span class="text-[var(--muted-foreground)] block">2R 止盈</span>
+              <strong class="text-[var(--success)]">$${sig.tp_2r.toFixed(2)}</strong>
+            </div>
+          </div>` : `
+          <div class="text-[11px] text-[var(--muted-foreground)] bg-[var(--background)] rounded-lg px-2.5 py-2 border border-[var(--border)]">
+            ${it.watch_note || `ATR14 $${Number(it.atr14 || 0).toFixed(2)} · 振幅 ${it.orb_range_pct || 0}% · 严格等待 5m 实体收盘突破 ORB 且站稳 VWAP 同侧`}
+          </div>`}
+        </article>`;
+      }).join("");
+    }
+
+    function drawOrbChart(hoverIdx = -1) {
+      const canvas = document.getElementById("orb-canvas");
+      if (!canvas || !ORB_DATA || !(ORB_DATA.items || []).length) return;
+      const item = ORB_DATA.items.find(x => x.symbol === state.selectedOrbSymbol) || ORB_DATA.items[0];
+      const bars = (item && item.bars) || [];
+      if (!bars.length) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const W = canvas.parentElement.clientWidth || 720;
+      const H = 360;
+      canvas.style.height = H + "px";
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+
+      const cs = getComputedStyle(document.documentElement);
+      const cBg = cs.getPropertyValue("--background").trim() || "#0b0f17";
+      const cBorder = cs.getPropertyValue("--border").trim() || "#253045";
+      const cMuted = cs.getPropertyValue("--muted-foreground").trim() || "#94a3b8";
+      const cUp = "#10b981";
+      const cDown = "#ef4444";
+      const cOrange = "#f59e0b";
+      const cCyan = "#06b6d4";
+      const cPurple = "#a855f7";
+
+      ctx.fillStyle = cBg;
+      ctx.fillRect(0, 0, W, H);
+
+      const showVwap = document.getElementById("orb-ov-vwap").checked;
+      const showEma = document.getElementById("orb-ov-ema").checked;
+      const showLevels = document.getElementById("orb-ov-levels").checked;
+
+      const padL = 12, padR = 68, padT = 22, padB = 24;
+      const volH = 52;
+      const priceH = H - padT - padB - volH - 10;
+      const plotW = W - padL - padR;
+
+      let minP = Infinity, maxP = -Infinity, maxV = 1;
+      bars.forEach(b => {
+        minP = Math.min(minP, b[3]);
+        maxP = Math.max(maxP, b[2]);
+        if (showVwap && b[6]) { minP = Math.min(minP, b[6]); maxP = Math.max(maxP, b[6]); }
+        maxV = Math.max(maxV, b[5] || 1);
+      });
+      if (item.orb_high) maxP = Math.max(maxP, item.orb_high);
+      if (item.orb_low) minP = Math.min(minP, item.orb_low);
+      if (showLevels && item.active_signal) {
+        [item.active_signal.entry, item.active_signal.stop, item.active_signal.tp_2r].forEach(v => {
+          if (v) { minP = Math.min(minP, v); maxP = Math.max(maxP, v); }
+        });
+      }
+      const span = Math.max(maxP - minP, 0.05);
+      minP -= span * 0.08;
+      maxP += span * 0.08;
+
+      const xAt = i => padL + (i + 0.5) * (plotW / bars.length);
+      const yAt = v => padT + (maxP - v) / (maxP - minP) * priceH;
+      const barW = Math.max(3, Math.min(12, (plotW / bars.length) * 0.65));
+
+      orbChartGeo = { padL, padR, plotW, bars, xAt, yAt };
+
+      // Grid lines
+      ctx.strokeStyle = cBorder;
+      ctx.lineWidth = 1;
+      ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (priceH * g) / 4;
+        const pv = maxP - ((maxP - minP) * g) / 4;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(W - padR, y);
+        ctx.stroke();
+        ctx.fillStyle = cMuted;
+        ctx.textAlign = "left";
+        ctx.fillText(pv.toFixed(pv < 20 ? 2 : 1), W - padR + 6, y + 4);
+      }
+
+      // Highlight 09:30-09:45 ORB build window & 12:00 cutoff line
+      const orbEndIdx = bars.findIndex(b => b[0] >= "09:45");
+      if (orbEndIdx > 0) {
+        const xEnd = xAt(orbEndIdx) - (plotW / bars.length) * 0.5;
+        ctx.fillStyle = "rgba(6, 182, 212, 0.07)";
+        ctx.fillRect(padL, padT, xEnd - padL, priceH);
+      }
+      const cutIdx = bars.findIndex(b => b[0] >= "12:00");
+      if (cutIdx > 0) {
+        const xc = xAt(cutIdx) - (plotW / bars.length) * 0.5;
+        ctx.save();
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.5)";
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(xc, padT);
+        ctx.lineTo(xc, padT + priceH);
+        ctx.stroke();
+        ctx.fillStyle = cDown;
+        ctx.font = "10px sans-serif";
+        ctx.fillText("12:00 清仓线", xc + 3, padT + 11);
+        ctx.restore();
+      }
+
+      // Shaded ORB High / Low band
+      if (item.orb_high && item.orb_low) {
+        const yh = yAt(item.orb_high);
+        const yl = yAt(item.orb_low);
+        ctx.fillStyle = "rgba(6, 182, 212, 0.08)";
+        ctx.fillRect(padL, yh, plotW, Math.max(1, yl - yh));
+
+        [[yh, cUp, `ORB H ${item.orb_high.toFixed(2)}`], [yl, cDown, `ORB L ${item.orb_low.toFixed(2)}`]].forEach(([yy, col, txt]) => {
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath();
+          ctx.moveTo(padL, yy);
+          ctx.lineTo(W - padR, yy);
+          ctx.stroke();
+          ctx.fillStyle = col;
+          ctx.font = "bold 10px ui-monospace, monospace";
+          ctx.fillText(txt, padL + 4, yy - 3);
+          ctx.restore();
+        });
+      }
+
+      // Volume bars
+      const volTop = padT + priceH + 8;
+      bars.forEach((b, i) => {
+        const x = xAt(i);
+        const h = (b[5] / maxV) * volH;
+        ctx.fillStyle = b[4] >= b[1] ? "rgba(16,185,129,0.32)" : "rgba(239,68,68,0.32)";
+        ctx.fillRect(x - barW / 2, volTop + volH - h, barW, h);
+      });
+
+      // Helper for overlay lines
+      const drawLine = (idx, color, width, dash = []) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.setLineDash(dash);
+        ctx.beginPath();
+        let started = false;
+        bars.forEach((b, i) => {
+          if (b[idx] == null) return;
+          const x = xAt(i), y = yAt(b[idx]);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      if (showEma) {
+        drawLine(7, cCyan, 1.1);
+        drawLine(8, cPurple, 1.1, [3, 2]);
+      }
+      if (showVwap) drawLine(6, cOrange, 2);
+
+      // Active signal Stop & 2R lines
+      if (showLevels && item.active_signal) {
+        const s = item.active_signal;
+        [[s.stop, cDown, `SL $${s.stop.toFixed(2)}`], [s.tp_2r, cUp, `2R $${s.tp_2r.toFixed(2)}`]].forEach(([val, col, lbl]) => {
+          const yy = yAt(val);
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(padL, yy);
+          ctx.lineTo(W - padR, yy);
+          ctx.stroke();
+          ctx.fillStyle = col;
+          ctx.font = "10px ui-monospace, monospace";
+          ctx.textAlign = "right";
+          ctx.fillText(lbl, W - padR - 4, yy - 3);
+          ctx.restore();
+        });
+      }
+
+      // Candlesticks & Signal Markers
+      bars.forEach((b, i) => {
+        const x = xAt(i);
+        const up = b[4] >= b[1];
+        const col = up ? cUp : cDown;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x, yAt(b[2]));
+        ctx.lineTo(x, yAt(b[3]));
+        ctx.stroke();
+
+        const yO = yAt(b[1]), yC = yAt(b[4]);
+        ctx.fillStyle = col;
+        ctx.fillRect(x - barW / 2, Math.min(yO, yC), barW, Math.max(1.5, Math.abs(yC - yO)));
+
+        // Signal badge on bar
+        const evType = b[9];
+        if (evType) {
+          const isL = evType.startsWith("LONG");
+          const badgeCol = evType === "LONG_1" ? "#10b981" : evType === "LONG_2" ? "#06b6d4" : evType === "SHORT_1" ? "#ef4444" : "#a855f7";
+          const txt = evType === "LONG_1" ? "▲多1" : evType === "LONG_2" ? "▲多2" : evType === "SHORT_1" ? "▼空1" : "▼空2";
+          const yy = isL ? yAt(b[3]) + 14 : yAt(b[2]) - 8;
+          ctx.save();
+          ctx.font = "bold 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = badgeCol;
+          ctx.fillText(txt, x, Math.max(padT + 10, Math.min(padT + priceH - 2, yy)));
+          ctx.restore();
+        }
+      });
+
+      // X-axis ET timestamps
+      ctx.fillStyle = cMuted;
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      const step = Math.max(1, Math.floor(bars.length / 8));
+      for (let i = 0; i < bars.length; i += step) {
+        ctx.fillText(bars[i][0], xAt(i), H - 6);
+      }
+
+      // Hover crosshair
+      if (hoverIdx >= 0 && hoverIdx < bars.length) {
+        const b = bars[hoverIdx];
+        const x = xAt(hoverIdx);
+        ctx.save();
+        ctx.strokeStyle = cMuted;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, volTop + volH);
+        ctx.stroke();
+        ctx.restore();
+        document.getElementById("orb-chart-hover").textContent =
+          `${b[0]} ET | O:${b[1].toFixed(2)} H:${b[2].toFixed(2)} L:${b[3].toFixed(2)} C:${b[4].toFixed(2)} | VWAP:${b[6].toFixed(2)} | Vol:${(b[5] || 0).toLocaleString()}${b[9] ? ' · [' + b[9] + ']' : ''}`;
+      }
+    }
+
+    async function orbFetchLive(force = false) {
+      const btn = document.getElementById("orb-refresh-btn");
+      if (!liveServerMode) {
+        renderOrbTab();
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "⏳ 扫描 5m 中...";
+      try {
+        const res = await fetch(force ? "/api/orb/refresh" : "/api/orb?t=" + Date.now(), {
+          method: force ? "POST" : "GET",
+          cache: "no-store"
+        });
+        if (res.ok) {
+          const fresh = await res.json();
+          if (fresh && fresh.items) {
+            ORB_DATA = fresh;
+            renderOrbTab();
+            requestAnimationFrame(() => drawOrbChart(-1));
+          }
+        }
+      } catch (e) {
+        console.error("ORB fetch failed:", e);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔄 刷新 5m ORB";
+      }
+    }
+
+    async function orbMutateWatchlist(action, symbols = []) {
+      const { equity, riskPct, useGate } = getOrbParams();
+      if (!liveServerMode) {
+        document.getElementById("orb-mode-hint").textContent =
+          "💡 当前为静态网页预览模式：请本地运行 python3 server.py 后即可通过网页实时增删 Watchlist 或一键导入今日精选股。";
+        renderOrbTab();
+        return;
+      }
+      const btn = document.getElementById("orb-refresh-btn");
+      btn.disabled = true;
+      btn.textContent = "⏳ 同步中...";
+      try {
+        const res = await fetch("/api/orb/watchlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, symbols, equity, risk_pct: riskPct, apply_risk_gate: useGate })
+        });
+        if (res.ok) {
+          const fresh = await res.json();
+          if (fresh && fresh.items) {
+            ORB_DATA = fresh;
+            if (symbols.length === 1 && action === "add") state.selectedOrbSymbol = symbols[0];
+            renderOrbTab();
+            requestAnimationFrame(() => drawOrbChart(-1));
+          }
+        }
+      } catch (e) {
+        console.error("ORB watchlist update failed:", e);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔄 刷新 5m ORB";
+      }
+    }
+
+    // --- TAB 8: 7-Timeframe Golden Radar Trend Prediction & Anti-Reversal Stop-Loss Diagnosis ---
+    const MTF_TFS = ["5m", "15m", "30m", "1h", "4h", "1D", "1W"];
+
+    function mtfDirColor(dir) {
+      if (dir === "STRONG_BULL" || dir === "BULL") return "var(--success)";
+      if (dir === "STRONG_BEAR" || dir === "BEAR") return "var(--error)";
+      return "var(--warning)";
+    }
+
+    function mtfRiskColor(level) {
+      if (level === "REVERSAL_CONFIRMED") return "var(--error)";
+      if (level === "BOUNCE_WARN") return "var(--warning)";
+      return "var(--success)";
+    }
+
+    function selectMtfSymbol(sym) {
+      state.selectedMtfSymbol = sym;
+      const item = MTF_ITEMS.find(x => x.symbol === sym);
+      if (item && item.price) {
+        const entryInp = document.getElementById("pos-entry");
+        if (entryInp && !entryInp.value) entryInp.placeholder = `成本价 ($${item.price.toFixed(2)})`;
+      }
+      renderMtfTab();
+    }
+
+    function renderMtfPositionsBar() {
+      const bar = document.getElementById("mtf-positions-bar");
+      if (!bar) return;
+      const entries = Object.entries(POSITIONS || {});
+      if (!entries.length) {
+        bar.classList.add("hidden");
+        bar.innerHTML = "";
+        return;
+      }
+      bar.classList.remove("hidden");
+      bar.innerHTML = `<span class="font-semibold text-[var(--foreground)]">📌 24h 防反走盯盘中：</span>` + entries.map(([sym, p]) => {
+        const isL = p.direction === "LONG";
+        const col = isL ? "var(--success)" : "var(--error)";
+        const item = MTF_ITEMS.find(x => x.symbol === sym);
+        let pnlStr = "";
+        if (item && item.price && p.entry > 0) {
+          const pnl = isL ? (item.price - p.entry) / p.entry * 100 : (p.entry - item.price) / p.entry * 100;
+          pnlStr = ` · ${fmtSign(pnl)}`;
+        }
+        return `
+          <span onclick="selectMtfSymbol('${sym}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer font-mono" style="border-color:color-mix(in srgb, ${col} 45%, var(--border));background:color-mix(in srgb, ${col} 10%, transparent)">
+            <strong style="color:${col}">${isL ? '📈' : '📉'} ${sym} ${p.direction}</strong>
+            <span>@${Number(p.entry).toFixed(2)}${pnlStr}</span>
+            ${liveServerMode ? `<button onclick="event.stopPropagation(); posMutate('del', '${sym}')" class="ml-1 hover:text-[var(--error)] cursor-pointer" title="移出盯盘">✕</button>` : ""}
+          </span>`;
+      }).join("");
+    }
+
+    function renderMtfTab() {
+      if (!MTF_ITEMS.length && DATA && Array.isArray(DATA.mtf_trends) && DATA.mtf_trends.length) {
+        MTF_ITEMS = DATA.mtf_trends;
+      }
+      if (!Object.keys(POSITIONS).length && ORB_DATA && ORB_DATA.config && ORB_DATA.config.positions) {
+        POSITIONS = ORB_DATA.config.positions;
+      }
+
+      renderMtfPositionsBar();
+
+      const focusEl = document.getElementById("mtf-focus-card");
+      const tbody = document.getElementById("mtf-matrix-tbody");
+      if (!MTF_ITEMS.length) {
+        focusEl.innerHTML = `<div class="text-center py-8 text-xs text-[var(--muted-foreground)]">暂无 7 周期数据，请在上方输入股票代码点击「🔍 诊断 7 周期」或运行 scanner.py。</div>`;
+        tbody.innerHTML = "";
+        return;
+      }
+
+      if (!state.selectedMtfSymbol || !MTF_ITEMS.some(x => x.symbol === state.selectedMtfSymbol)) {
+        state.selectedMtfSymbol = MTF_ITEMS[0].symbol;
+      }
+      const item = MTF_ITEMS.find(x => x.symbol === state.selectedMtfSymbol) || MTF_ITEMS[0];
+      const side = state.mtfSide; // "SHORT" or "LONG"
+      const rev = side === "SHORT" ? item.reversals.for_short : item.reversals.for_long;
+      const st = item.stops[side];
+      const revCol = mtfRiskColor(rev.level);
+      const pos = POSITIONS[item.symbol];
+
+      const predCol = item.pred_dir.includes("UP") ? "var(--success)" : item.pred_dir.includes("DOWN") ? "var(--error)" : "var(--warning)";
+
+      let posStrip = "";
+      if (pos) {
+        const isL = pos.direction === "LONG";
+        const pnl = isL ? (item.price - pos.entry) / pos.entry * 100 : (pos.entry - item.price) / pos.entry * 100;
+        const pCol = pnl >= 0 ? "var(--success)" : "var(--error)";
+        posStrip = `
+          <div class="px-3 py-2 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2" style="border-color:color-mix(in srgb, var(--primary) 50%, var(--border));background:color-mix(in srgb, var(--primary) 8%, transparent)">
+            <span>📌 <strong>已开启 24h 持仓防反走盯盘：</strong>${pos.direction} @ <span class="font-mono">$${Number(pos.entry).toFixed(2)}</span>（当前浮盈 <strong class="font-mono" style="color:${pCol}">${fmtSign(pnl)}</strong>）</span>
+            <span class="text-[var(--muted-foreground)]">一旦出现反弹迹象或逼近 SL1/SL2，Telegram 机器人将立即推送提醒</span>
+          </div>`;
+      }
+
+      const tfRows = MTF_TFS.map(k => {
+        const t = (item.tfs || {})[k];
+        if (!t || !t.ready) {
+          return `<tr class="text-[var(--muted-foreground)]"><td class="py-1.5 pr-2 font-mono font-bold">${k}</td><td colspan="6" class="py-1.5">数据不足</td></tr>`;
+        }
+        const col = mtfDirColor(t.dir);
+        const slopeTxt = t.rsmacd_slope > 0 ? `↗+${t.rsmacd_slope}` : t.rsmacd_slope < 0 ? `↘${t.rsmacd_slope}` : "→0";
+        const tdTxt = t.td_buy ? `买${t.td_buy}` : t.td_sell ? `卖${t.td_sell}` : "-";
+        const tags = (t.alerts || []).map(a => `<span class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[10px]">${a}</span>`).join(" ");
+        return `
+          <tr>
+            <td class="py-1.5 pr-2 font-mono font-bold whitespace-nowrap">${k} <span class="text-[var(--muted-foreground)] font-normal">${t.label}</span></td>
+            <td class="py-1.5 px-2 font-semibold whitespace-nowrap" style="color:${col}">${t.dir_zh} <span class="font-mono">(${t.score >= 0 ? '+' : ''}${t.score})</span></td>
+            <td class="py-1.5 px-2 font-mono whitespace-nowrap">${t.rsmacd} <span class="text-[11px] text-[var(--muted-foreground)]">${slopeTxt}</span></td>
+            <td class="py-1.5 px-2 font-mono whitespace-nowrap" style="color:${t.sk < 22 ? 'var(--success)' : t.sk > 78 ? 'var(--error)' : 'var(--foreground)'}">${t.sk} / ${t.sd}</td>
+            <td class="py-1.5 px-2 font-mono whitespace-nowrap">${tdTxt}</td>
+            <td class="py-1.5 px-2 font-mono whitespace-nowrap">${t.rvol}x${t.gvr ? ' ⚡' : ''}</td>
+            <td class="py-1.5 pl-2"><div class="flex flex-wrap gap-1">${tags || '<span class="text-[var(--muted-foreground)]">-</span>'}</div></td>
+          </tr>`;
+      }).join("");
+
+      focusEl.innerHTML = `
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono text-xl font-bold">${item.symbol}</span>
+              <span class="font-mono text-lg font-bold">$${Number(item.price).toFixed(2)}</span>
+              <span class="font-mono text-xs font-semibold px-2 py-0.5 rounded" style="color:${item.chg_pct >= 0 ? 'var(--success)' : 'var(--error)'};background:color-mix(in srgb, ${item.chg_pct >= 0 ? 'var(--success)' : 'var(--error)'} 12%, transparent)">${fmtSign(item.chg_pct)}</span>
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-full border" style="color:${predCol};border-color:color-mix(in srgb, ${predCol} 45%, var(--border));background:color-mix(in srgb, ${predCol} 12%, transparent)">${item.pred_zh}</span>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)] mt-1 font-mono">
+              ${item.session_tag || "RTH"} ${item.last_hm_et || ""} ET · VWAP $${Number(item.vwap || 0).toFixed(2)}
+              ${item.orb_high ? ` · ORB $${item.orb_low.toFixed(2)}–$${item.orb_high.toFixed(2)}` : ""}
+              ${item.pmh ? ` · 盘前 PMH/PML $${item.pmh.toFixed(2)}/$${item.pml.toFixed(2)}` : ""}
+              · 5周期得分 ${item.score_5tf >= 0 ? '+' : ''}${item.score_5tf} (${item.bull_5}多/${item.bear_5}空) · 7周期 ${item.bull_7}多/${item.bear_7}空
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="openInOrb('${item.symbol}')" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">⚡ 看 5m ORB 图</button>
+          </div>
+        </div>
+
+        ${posStrip}
+
+        <!-- Plain Chinese Verdict -->
+        <div class="p-3 rounded-lg border bg-[var(--background)] text-xs leading-relaxed" style="border-color:color-mix(in srgb, ${predCol} 40%, var(--border))">
+          <span class="font-bold text-[var(--primary)]">💡 走势预测结论：</span>${item.verdict_zh}
+        </div>
+
+        ${(() => {
+          const ch = item.champion || null;
+          if (!ch) return "";
+          const av = ch.avwap || {};
+          const setupsHtml = (ch.setups || []).length
+            ? `<div class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border)]">
+                ${ch.setups.map(s => `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border" style="color:var(--primary);border-color:color-mix(in srgb, var(--primary) 45%, var(--border));background:color-mix(in srgb, var(--primary) 12%, transparent)">${s}</span>`).join("")}
+               </div>`
+            : "";
+          const mgmtRule = side === "SHORT" ? (ch.mgmt && ch.mgmt.short_rule) : (ch.mgmt && ch.mgmt.long_rule);
+          return `
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 space-y-2.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold text-[var(--foreground)]">🏆 5 大冠军策略联合诊断（Martin Luk · Qullamaggie · Oliver Kell · Gajjala · Brian Shannon）</span>
+              <span class="font-mono text-[11px] text-[var(--muted-foreground)]">20日 ADR% ${ch.adr20_pct}% ($${ch.adr20_usd}) · 跳空 ${fmtSign(ch.gap_pct || 0)}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] space-y-1">
+                <div class="text-[11px] text-[var(--muted-foreground)]">⚓ AVWAP 机构三锚成本线</div>
+                <div class="font-mono text-[11px] space-y-0.5">
+                  <div>高点天花板: <strong style="color:${item.price > av.swing_high ? 'var(--error)' : 'var(--success)'}">$${av.swing_high || '-'}</strong></div>
+                  <div>低点地板线: <strong style="color:${item.price < av.swing_low ? 'var(--error)' : 'var(--success)'}">$${av.swing_low || '-'}</strong></div>
+                  <div>昨收分水岭: <strong>$${av.prev_close || '-'}</strong></div>
+                </div>
+              </div>
+              <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] space-y-1">
+                <div class="text-[11px] text-[var(--muted-foreground)]">📏 Qullamaggie 弹性评级</div>
+                <div class="font-semibold text-[var(--foreground)]">${ch.adr_grade || '-'}</div>
+                <div class="text-[11px] text-[var(--muted-foreground)]">铁律：止损绝不超过 1×ADR ($${ch.adr20_usd})</div>
+              </div>
+              <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] space-y-1">
+                <div class="text-[11px] text-[var(--muted-foreground)]">🌀 Oliver Kell 周期阶段</div>
+                <div class="font-semibold text-[var(--foreground)]">${ch.kell_zh || '-'}</div>
+              </div>
+              <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] space-y-1">
+                <div class="text-[11px] text-[var(--muted-foreground)]">📊 Gajjala 量价需求比</div>
+                <div class="font-semibold text-[var(--foreground)]">${ch.vol_price_zh || '-'}</div>
+              </div>
+            </div>
+            ${setupsHtml}
+            ${mgmtRule ? `<div class="text-[11px] text-[var(--muted-foreground)] pt-1 border-t border-[var(--border)]"><strong class="text-[var(--foreground)]">🛡️ 冠军持仓与落袋铁律：</strong>${mgmtRule}</div>` : ""}
+          </div>`;
+        })()}
+
+        <!-- Dual Core Panels: Bounce/Reversal Thermometer + 3-Tier Stop-Loss Ladder -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-6 rounded-xl border p-3.5 bg-[var(--background)] space-y-2.5" style="border-color:color-mix(in srgb, ${revCol} 45%, var(--border))">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">${side === "SHORT" ? "🌡️ 若买跌/做空：反弹迹象 vs 确认暴涨温度计" : "🌡️ 若买涨/做多：见顶迹象 vs 确认破位温度计"}</span>
+              <span class="font-mono text-sm font-bold" style="color:${revCol}">${rev.risk_score} / 100</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-[var(--card)] border border-[var(--border)] overflow-hidden">
+              <div class="h-full rounded-full transition-all" style="width:${rev.risk_score}%;background:${revCol}"></div>
+            </div>
+            <div class="text-xs font-bold" style="color:${revCol}">${rev.badge}</div>
+            <p class="text-xs leading-relaxed text-[var(--foreground)]">${rev.action}</p>
+            <ul class="space-y-1 text-xs text-[var(--muted-foreground)] list-disc pl-4">
+              ${(rev.reasons || []).map(r => `<li>${r}</li>`).join("")}
+            </ul>
+          </div>
+
+          <div class="lg:col-span-6 rounded-xl border border-[var(--border)] p-3.5 bg-[var(--background)] space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold">${side === "SHORT" ? "🛡️ 做空(买跌) 三级精准止损阶梯（含 1×ADR 质检）" : "🛡️ 做多(买涨) 三级精准止损阶梯（含 1×ADR 质检）"}</span>
+              <span class="text-[11px] font-mono text-[var(--muted-foreground)]">参考 1.5R $${st.tp1.toFixed(2)} · 2R $${st.tp2.toFixed(2)}</span>
+            </div>
+            <div class="space-y-2 text-xs">
+              ${[
+                { k: "SL1 · 紧止损（超短线/收紧保护）", d: st.sl1, col: "var(--warning)" },
+                { k: "SL2 · 标准防洗盘止损（推荐主止损）", d: st.sl2, col: "var(--error)" },
+                { k: "SL3 · 趋势彻底反走底线（绝不扛单）", d: st.sl3, col: "var(--error)" }
+              ].map(row => `
+                <div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--card)] flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold" style="color:${row.col}">${row.k}</div>
+                    <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">${row.d.reason}${row.d.adr_grade ? ` · <span class="font-mono">${row.d.adr_grade}</span>` : ""}</div>
+                  </div>
+                  <div class="text-right font-mono shrink-0">
+                    <div class="text-sm font-bold" style="color:${row.col}">$${row.d.price.toFixed(2)}</div>
+                    <div class="text-[11px] text-[var(--muted-foreground)]">${side === "SHORT" ? "+" : "-"}${row.d.pct}%</div>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+
+        <!-- 7-Timeframe Golden Radar Script Detail Table -->
+        <div class="overflow-x-auto pt-1">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                <th class="py-1.5 pr-2">周期</th>
+                <th class="py-1.5 px-2">脚本方向 (分)</th>
+                <th class="py-1.5 px-2">RSMACD & 斜率</th>
+                <th class="py-1.5 px-2">SK / SD</th>
+                <th class="py-1.5 px-2">TD九转</th>
+                <th class="py-1.5 px-2">量能 RVOL</th>
+                <th class="py-1.5 pl-2">关键预警标签</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[var(--border)]">${tfRows}</tbody>
+          </table>
+        </div>
+      `;
+
+      // Render full overview matrix table
+      tbody.innerHTML = MTF_ITEMS.map(it => {
+        const isSel = it.symbol === state.selectedMtfSymbol;
+        const rObj = side === "SHORT" ? it.reversals.for_short : it.reversals.for_long;
+        const sObj = it.stops[side];
+        const rc = mtfRiskColor(rObj.level);
+        const cells = MTF_TFS.map(k => {
+          const t = (it.tfs || {})[k];
+          if (!t || !t.ready) return `<td class="py-2 px-1.5 text-center text-[var(--muted-foreground)]">-</td>`;
+          const c = mtfDirColor(t.dir);
+          const shortLbl = t.dir === "STRONG_BULL" ? "强多" : t.dir === "BULL" ? "偏多" : t.dir === "STRONG_BEAR" ? "强空" : t.dir === "BEAR" ? "偏空" : "震荡";
+          return `<td class="py-2 px-1.5 text-center whitespace-nowrap"><span class="px-1.5 py-0.5 rounded font-semibold text-[11px]" style="color:${c};background:color-mix(in srgb, ${c} 12%, transparent)">${shortLbl}</span></td>`;
+        }).join("");
+
+        return `
+          <tr onclick="selectMtfSymbol('${it.symbol}')" class="cursor-pointer hover:bg-[var(--background)] transition" style="${isSel ? 'background:color-mix(in srgb, var(--primary) 10%, transparent);' : ''}">
+            <td class="py-2 pr-2 whitespace-nowrap font-mono">
+              <strong>${it.symbol}</strong>
+              ${POSITIONS[it.symbol] ? '<span title="持仓盯盘中">📌</span>' : ''}
+              <span class="text-[var(--muted-foreground)] ml-1">$${Number(it.price).toFixed(2)}</span>
+            </td>
+            ${cells}
+            <td class="py-2 pl-2 whitespace-nowrap font-semibold">${it.pred_zh}</td>
+            <td class="py-2 pl-2 whitespace-nowrap font-mono font-bold" style="color:${rc}">${rObj.risk_score}/100</td>
+            <td class="py-2 pl-2 whitespace-nowrap font-mono font-semibold" style="color:var(--error)">$${sObj.sl1.price.toFixed(2)}</td>
+          </tr>`;
+      }).join("");
+    }
+
+    async function mtfLookupSingle(symRaw) {
+      const sym = String(symRaw || "").trim().toUpperCase();
+      if (!sym) return;
+      const msgEl = document.getElementById("mtf-status-msg");
+      if (!liveServerMode) {
+        if (MTF_ITEMS.some(x => x.symbol === sym)) {
+          selectMtfSymbol(sym);
+          msgEl.textContent = `已切换至 ${sym} 的最新 7 周期快照。`;
+        } else {
+          msgEl.textContent = `💡 静态网页模式仅含预扫标的；本地运行 python3 server.py 或用 Telegram 发 /check ${sym} 可秒查任意美股！`;
+        }
+        return;
+      }
+      const btn = document.getElementById("mtf-lookup-btn");
+      btn.disabled = true;
+      btn.textContent = "⏳ 扫描中...";
+      msgEl.textContent = `正在实时拉取 ${sym} 的 5m/15m/30m/1h/4h/1D/1W 全 7 周期真实 K 线...`;
+      try {
+        const res = await fetch(`/api/mtf?symbol=${encodeURIComponent(sym)}&t=${Date.now()}`, { cache: "no-store" });
+        const j = await res.json();
+        if (j.item && !j.item.error) {
+          MTF_ITEMS = [j.item, ...MTF_ITEMS.filter(x => x.symbol !== j.item.symbol)];
+          state.selectedMtfSymbol = j.item.symbol;
+          renderMtfTab();
+          msgEl.textContent = `✅ 已更新 ${j.item.symbol} 实时 7 周期诊断（${j.item.updated_at_myt}）。`;
+        } else {
+          msgEl.textContent = `⚠️ 查询失败：${(j.item && j.item.error) || j.error || "代码无效"}`;
+        }
+      } catch (e) {
+        msgEl.textContent = `⚠️ 请求失败：${e.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔍 诊断 7 周期";
+      }
+    }
+
+    async function mtfRefreshAll() {
+      const msgEl = document.getElementById("mtf-status-msg");
+      if (!liveServerMode) {
+        renderMtfTab();
+        msgEl.textContent = "💡 云端静态模式已载入最新自动扫描快照；运行 python3 server.py 可随时秒级重扫。";
+        return;
+      }
+      const btn = document.getElementById("mtf-refresh-all-btn");
+      btn.disabled = true;
+      btn.textContent = "⏳ 扫描中...";
+      try {
+        const res = await fetch("/api/mtf?t=" + Date.now(), { cache: "no-store" });
+        const j = await res.json();
+        if (Array.isArray(j.items) && j.items.length) {
+          MTF_ITEMS = j.items;
+          if (j.positions) POSITIONS = j.positions;
+          renderMtfTab();
+          msgEl.textContent = `✅ 已实时刷新 ${MTF_ITEMS.length} 只标的的 7 周期预测矩阵。`;
+        }
+      } catch (e) {
+        msgEl.textContent = `⚠️ 刷新失败：${e.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔄 刷新全表";
+      }
+    }
+
+    async function posMutate(action, sym = null) {
+      const msgEl = document.getElementById("mtf-status-msg");
+      const targetSym = sym || state.selectedMtfSymbol;
+      if (!targetSym) return;
+      if (!liveServerMode) {
+        msgEl.textContent = `💡 请本地运行 python3 server.py（或直接在 Telegram 发送 /pos SHORT ${targetSym} 成本价）开启 24h 实时盯盘推送。`;
+        return;
+      }
+      const dir = document.getElementById("pos-dir").value;
+      const item = MTF_ITEMS.find(x => x.symbol === targetSym);
+      const entryVal = Number(document.getElementById("pos-entry").value || (item ? item.price : 0));
+      try {
+        const res = await fetch("/api/positions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, symbol: targetSym, direction: dir, entry: entryVal })
+        });
+        const j = await res.json();
+        if (j.ok) {
+          POSITIONS = j.positions || {};
+          renderMtfTab();
+          msgEl.textContent = action === "add"
+            ? `✅ 已将 ${targetSym} (${dir} @ $${entryVal.toFixed(2)}) 加入 24h 盯盘！Telegram 机器人将全时段监控反弹与止损。`
+            : `🗑️ 已将 ${targetSym} 移出盯盘持仓。`;
+        }
+      } catch (e) {
+        msgEl.textContent = `⚠️ 更新持仓失败：${e.message}`;
+      }
+    }
+
     function initApp() {
       if (!DATA) return;
       renderHeaderAndMarket();
@@ -1164,6 +2455,10 @@
       renderBacktest();
       renderLedger();
       renderSOP();
+      if (DATA.intraday_orb && !ORB_DATA) ORB_DATA = DATA.intraday_orb;
+      if (Array.isArray(DATA.mtf_trends) && !MTF_ITEMS.length) MTF_ITEMS = DATA.mtf_trends;
+      renderOrbTab();
+      renderMtfTab();
       if (allPicks().length) loadCalcPreset(allPicks()[0].symbol);
     }
 
@@ -1178,9 +2473,89 @@
     document.getElementById("search-input").addEventListener("input", e => { state.search = e.target.value.trim(); renderPicks(); });
 
     ["ov-td", "ov-ma", "ov-sksd", "ov-cplus"].forEach(id => document.getElementById(id).addEventListener("change", () => drawChart()));
+    ["orb-ov-vwap", "orb-ov-ema", "orb-ov-levels"].forEach(id => document.getElementById(id).addEventListener("change", () => drawOrbChart(-1)));
     ["calc-capital", "calc-risk", "calc-dir", "calc-trigger", "calc-sl", "calc-mult"].forEach(id => {
       document.getElementById(id).addEventListener("input", recalcCPlus);
     });
+    ["orb-equity", "orb-risk-pct", "orb-use-gate"].forEach(id => {
+      document.getElementById(id).addEventListener("input", () => {
+        renderOrbTab();
+      });
+      document.getElementById(id).addEventListener("change", () => {
+        if (liveServerMode) orbMutateWatchlist("config", []);
+      });
+    });
+    document.querySelectorAll("[data-orbfilter]").forEach(b => b.addEventListener("click", () => {
+      state.orbFilter = b.dataset.orbfilter;
+      document.querySelectorAll("[data-orbfilter]").forEach(x => x.classList.toggle("active", x === b));
+      renderOrbCards();
+    }));
+    document.getElementById("orb-refresh-btn").addEventListener("click", () => orbFetchLive(true));
+    document.getElementById("orb-add-btn").addEventListener("click", () => {
+      const inp = document.getElementById("orb-add-input");
+      const syms = inp.value.toUpperCase().replace(/,/g, " ").split(/\s+/).filter(Boolean);
+      if (syms.length) {
+        orbMutateWatchlist("add", syms);
+        inp.value = "";
+      }
+    });
+    document.getElementById("orb-add-input").addEventListener("keydown", e => {
+      if (e.key === "Enter") document.getElementById("orb-add-btn").click();
+    });
+    document.getElementById("orb-sync-btn").addEventListener("click", () => orbMutateWatchlist("sync", []));
+
+    // Tab 8 MTF & Position & Telegram listeners
+    document.querySelectorAll("[data-mtfside]").forEach(b => b.addEventListener("click", () => {
+      state.mtfSide = b.dataset.mtfside;
+      document.querySelectorAll("[data-mtfside]").forEach(x => x.classList.toggle("active", x === b));
+      document.getElementById("pos-dir").value = state.mtfSide;
+      renderMtfTab();
+    }));
+    document.getElementById("mtf-lookup-btn").addEventListener("click", () => {
+      const inp = document.getElementById("mtf-lookup-input");
+      if (inp.value.trim()) {
+        mtfLookupSingle(inp.value.trim());
+        inp.value = "";
+      }
+    });
+    document.getElementById("mtf-lookup-input").addEventListener("keydown", e => {
+      if (e.key === "Enter") document.getElementById("mtf-lookup-btn").click();
+    });
+    document.getElementById("mtf-refresh-all-btn").addEventListener("click", () => mtfRefreshAll());
+    document.getElementById("pos-watch-btn").addEventListener("click", () => posMutate("add"));
+    document.getElementById("mtf-tg-test-btn").addEventListener("click", async () => {
+      const msgEl = document.getElementById("mtf-status-msg");
+      if (!liveServerMode) {
+        msgEl.textContent = "💡 请在本地/服务器填好 .env（TG_BOT_TOKEN 与 TG_CHAT_ID）并运行 ./run_24h_radar.sh，即可开启全时段 Telegram 推送与一键测试。";
+        return;
+      }
+      try {
+        const r = await fetch("/api/telegram/test", { method: "POST" });
+        const j = await r.json();
+        msgEl.textContent = (j.ok ? "✅ " : "⚠️ ") + j.message;
+      } catch (e) {
+        msgEl.textContent = "⚠️ 测试发送异常：" + e.message;
+      }
+    });
+
+    document.getElementById("orb-copy-pine-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("orb-copy-pine-btn");
+      const code = PINE_ORB_CODE || document.getElementById("orb-pine-code").textContent;
+      try {
+        await navigator.clipboard.writeText(code);
+        btn.textContent = "✅ 已复制到剪贴板！";
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        btn.textContent = "✅ 已复制到剪贴板！";
+      }
+      setTimeout(() => { btn.textContent = "📋 一键复制 Pine Script"; }, 2000);
+    });
+
     document.getElementById("calc-preset").addEventListener("change", e => {
       if (e.target.value !== "CUSTOM") loadCalcPreset(e.target.value);
     });
@@ -1191,7 +2566,7 @@
       renderLedger();
     }));
 
-    // Canvas hover
+    // Canvas hover (Main Radar + 5m ORB)
     const canvasEl = document.getElementById("radar-canvas");
     canvasEl.addEventListener("mousemove", e => {
       if (!chartGeo) return;
@@ -1201,8 +2576,28 @@
       if (idx >= 0 && idx < chartGeo.bars.length) drawChart(idx);
     });
     canvasEl.addEventListener("mouseleave", () => drawChart(-1));
-    window.addEventListener("resize", () => { if (state.tab === "chart") drawChart(); });
-    window.addEventListener("themechange", () => { if (state.tab === "chart") drawChart(); });
+
+    const orbCanvasEl = document.getElementById("orb-canvas");
+    orbCanvasEl.addEventListener("mousemove", e => {
+      if (!orbChartGeo) return;
+      const rect = orbCanvasEl.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const idx = Math.floor(((x - orbChartGeo.padL) / orbChartGeo.plotW) * orbChartGeo.bars.length);
+      if (idx >= 0 && idx < orbChartGeo.bars.length) drawOrbChart(idx);
+    });
+    orbCanvasEl.addEventListener("mouseleave", () => drawOrbChart(-1));
+
+    window.addEventListener("resize", () => {
+      if (state.tab === "chart") drawChart();
+      if (state.tab === "orb") drawOrbChart(-1);
+    });
+    window.addEventListener("themechange", () => {
+      if (state.tab === "chart") drawChart();
+      if (state.tab === "orb") drawOrbChart(-1);
+    });
+
+    // Live Battle Clock tick every second
+    setInterval(updateOrbBattleClock, 1000);
 
     // True Auto-Update Engine (Supports Local server.py Live API + Cloud GitHub Pages Auto-Fetch)
     let lastKnownTs = DATA ? (DATA.generated_at_utc || "") : "";
@@ -1211,11 +2606,24 @@
     async function checkLiveStatus(forceReloadData = false) {
       const pill = document.getElementById("auto-update-pill");
       const btn = document.getElementById("live-refresh-btn");
+      const tgBadge = document.getElementById("mtf-tg-badge");
       try {
         const res = await fetch("/api/status?t=" + Date.now(), { cache: "no-store" });
         if (!res.ok) throw new Error("no-api");
         const st = await res.json();
+        const wasLive = liveServerMode;
         liveServerMode = true;
+        if (tgBadge) {
+          tgBadge.textContent = st.telegram_configured ? "🟢 Telegram 24h 机器人在线" : "🟡 Telegram 未配置 (.env)";
+          tgBadge.style.color = st.telegram_configured ? "var(--success)" : "var(--warning)";
+        }
+        if (!wasLive && st.orb_enabled) orbFetchLive(false);
+        if (!wasLive) {
+          fetch("/api/positions?t=" + Date.now(), { cache: "no-store" })
+            .then(r => r.ok ? r.json() : null)
+            .then(j => { if (j && j.positions) { POSITIONS = j.positions; renderMtfPositionsBar(); } })
+            .catch(() => {});
+        }
         if (st.scanning) {
           pill.textContent = "⏳ 正在全网抓取 10 大板块真实行情...";
           btn.disabled = true;
@@ -1231,10 +2639,13 @@
           if (dres.ok) {
             DATA = await dres.json();
             lastKnownTs = DATA.generated_at_utc || "";
+            if (DATA.intraday_orb) ORB_DATA = DATA.intraday_orb;
+            if (Array.isArray(DATA.mtf_trends)) MTF_ITEMS = DATA.mtf_trends;
             initApp();
           }
         }
       } catch (e) {
+        if (tgBadge) tgBadge.textContent = "☁️ 静态模式 · 本地运行启动 Telegram";
         // Cloud GitHub Pages or Standalone Preview Mode: try fetching latest sibling JSON if hosted over http(s)
         if (location.protocol.startsWith("http")) {
           try {
@@ -1244,6 +2655,8 @@
               if (fresh && fresh.market && fresh.generated_at_utc !== lastKnownTs) {
                 DATA = fresh;
                 lastKnownTs = DATA.generated_at_utc || "";
+                if (DATA.intraday_orb) ORB_DATA = DATA.intraday_orb;
+                if (Array.isArray(DATA.mtf_trends)) MTF_ITEMS = DATA.mtf_trends;
                 initApp();
               }
             }

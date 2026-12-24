@@ -15,6 +15,17 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+
+try:
+    import orb_radar
+except ImportError:
+    orb_radar = None
+
+try:
+    import mtf_trend_engine
+except ImportError:
+    mtf_trend_engine = None
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "live_scan_min.json")
@@ -32,6 +43,27 @@ scan_state = {
     "last_run_myt": None,
     "last_trigger": "startup",
 }
+
+orb_lock = threading.Lock()
+orb_cache = {
+    "data": None,
+    "ts": 0.0,
+}
+
+
+def get_live_orb(force=False, include_golden_picks=False):
+    if not orb_radar:
+        return {"error": "orb_radar module not available"}
+    with orb_lock:
+        now_t = time.time()
+        if not force and orb_cache["data"] is not None and (now_t - orb_cache["ts"] < 30):
+            # Always refresh live clock/session label cheaply
+            orb_cache["data"]["session"] = orb_radar.get_session_status()
+            return orb_cache["data"]
+        data = orb_radar.scan_orb_watchlist(include_golden_picks=include_golden_picks)
+        orb_cache["data"] = data
+        orb_cache["ts"] = time.time()
+        return data
 
 
 def now_myt():
@@ -171,10 +203,64 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "last_error": scan_state["last_error"],
                 "next_auto_myt": next_schedule_myt_str(),
                 "schedule_desc": "每个美股交易日 05:15 MYT (收盘后) & 21:00 MYT (盘前) 全自动扫描",
+                "orb_enabled": orb_radar is not None,
+                "mtf_enabled": mtf_trend_engine is not None,
+                "telegram_configured": bool(os.environ.get("TG_BOT_TOKEN") and os.environ.get("TG_CHAT_ID")),
                 **data_meta,
             })
+        elif path == "/api/orb":
+            if not orb_radar:
+                self._send_json({"error": "orb_radar module missing"}, 501)
+                return
+            try:
+                data = get_live_orb(force=False)
+                self._send_json(data)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+        elif path == "/api/mtf":
+            if not mtf_trend_engine:
+                self._send_json({"error": "mtf_trend_engine module missing"}, 501)
+                return
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            sym_param = (qs.get("symbol") or [""])[0].strip().upper()
+            ctx = orb_radar.load_golden_radar_context() if orb_radar else {"picks_map": {}, "pick_symbols": []}
+            try:
+                if sym_param:
+                    sym_clean = orb_radar.sanitize_ticker(sym_param) if orb_radar else sym_param
+                    if not sym_clean:
+                        self._send_json({"error": "无效的股票代码"}, 400)
+                        return
+                    res = mtf_trend_engine.analyze_symbol_mtf(sym_clean, daily_bias=ctx["picks_map"].get(sym_clean))
+                    self._send_json({"mode": "single", "item": res})
+                else:
+                    cfg = orb_radar.load_orb_config() if orb_radar else {"watchlist": ["SPY", "QQQ", "NVDA", "TSLA"], "positions": {}}
+                    syms = list(dict.fromkeys(list((cfg.get("positions") or {}).keys()) + list(cfg.get("watchlist") or []) + list(ctx.get("pick_symbols") or [])))
+                    items = mtf_trend_engine.scan_mtf_batch(syms, picks_map=ctx["picks_map"])
+                    self._send_json({"mode": "batch", "items": items, "positions": cfg.get("positions", {})})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+        elif path == "/api/positions":
+            if not orb_radar:
+                self._send_json({"positions": {}})
+                return
+            cfg = orb_radar.load_orb_config()
+            self._send_json({"positions": cfg.get("positions", {}), "push_mode": cfg.get("push_mode", "full")})
         else:
             self._send_json({"error": "Not found"}, 404)
+
+    def _read_json_body(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 65536:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+            return obj if isinstance(obj, dict) else {}
+        except Exception:
+            return {}
 
     def do_POST(self):
         path = self.path.split("?")[0]
@@ -184,12 +270,125 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 threading.Thread(target=run_live_scan, args=("manual_button",), daemon=True).start()
                 self._send_json({"started": True, "scanning": True, "message": "已启动实时全市场扫描（10大板块真实行情+财报排雷），约 60 秒后自动刷新页面！"})
+        elif path == "/api/orb/refresh":
+            if not orb_radar:
+                self._send_json({"error": "orb_radar module missing"}, 501)
+                return
+            try:
+                data = get_live_orb(force=True)
+                self._send_json(data)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+        elif path == "/api/orb/watchlist":
+            if not orb_radar:
+                self._send_json({"error": "orb_radar module missing"}, 501)
+                return
+            body = self._read_json_body()
+            action = str(body.get("action") or "config").lower()
+            raw_syms = body.get("symbols") or []
+            if isinstance(raw_syms, str):
+                raw_syms = raw_syms.replace(",", " ").split()
+            syms = [s for s in (orb_radar.sanitize_ticker(x) for x in raw_syms) if s]
+
+            with orb_radar.state_lock:
+                cfg = orb_radar.load_orb_config()
+                wl = list(cfg["watchlist"])
+
+                if body.get("equity") is not None:
+                    try:
+                        cfg["equity"] = max(100.0, float(body["equity"]))
+                    except (TypeError, ValueError):
+                        pass
+                if body.get("risk_pct") is not None:
+                    try:
+                        cfg["risk_pct"] = max(0.1, min(5.0, float(body["risk_pct"])))
+                    except (TypeError, ValueError):
+                        pass
+                if body.get("apply_risk_gate") is not None:
+                    cfg["apply_risk_gate"] = bool(body["apply_risk_gate"])
+                if body.get("push_mode") in ("full", "rth"):
+                    cfg["push_mode"] = body["push_mode"]
+
+                if action == "add" and syms:
+                    for s in syms:
+                        if s not in wl:
+                            wl.append(s)
+                    cfg["watchlist"] = wl
+                elif action == "del" and syms:
+                    wl = [s for s in wl if s not in syms]
+                    cfg["watchlist"] = wl or list(orb_radar.DEFAULT_CORE_WATCHLIST)
+                elif action == "set" and syms:
+                    cfg["watchlist"] = syms
+                elif action == "sync":
+                    ctx = orb_radar.load_golden_radar_context()
+                    merged = list(orb_radar.DEFAULT_CORE_WATCHLIST)
+                    for s in ctx["pick_symbols"]:
+                        if s not in merged:
+                            merged.append(s)
+                    cfg["watchlist"] = merged
+
+                orb_radar.save_orb_config(cfg)
+
+            try:
+                data = get_live_orb(force=True)
+                self._send_json(data)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+        elif path == "/api/positions":
+            if not orb_radar:
+                self._send_json({"error": "orb_radar module missing"}, 501)
+                return
+            body = self._read_json_body()
+            action = str(body.get("action") or "add").lower()
+            sym = orb_radar.sanitize_ticker(body.get("symbol"))
+            with orb_radar.state_lock:
+                cfg = orb_radar.load_orb_config()
+                positions = dict(cfg.get("positions") or {})
+                if action == "add" and sym:
+                    direction = str(body.get("direction") or "SHORT").upper()
+                    if direction not in ("LONG", "SHORT"):
+                        direction = "SHORT"
+                    try:
+                        entry = float(body.get("entry") or 0)
+                    except (TypeError, ValueError):
+                        entry = 0.0
+                    if entry > 0:
+                        positions[sym] = {
+                            "direction": direction,
+                            "entry": round(entry, 4),
+                            "added_at": now_myt().strftime("%m-%d %H:%M MYT"),
+                        }
+                        if sym not in cfg["watchlist"]:
+                            cfg["watchlist"].append(sym)
+                elif action == "del" and sym:
+                    positions.pop(sym, None)
+                elif action == "clear":
+                    positions.clear()
+                cfg["positions"] = positions
+                saved = orb_radar.save_orb_config(cfg)
+            self._send_json({"ok": True, "positions": saved.get("positions", {})})
+        elif path == "/api/telegram/test":
+            if not orb_radar:
+                self._send_json({"ok": False, "message": "orb_radar 未加载"}, 501)
+                return
+            ok = orb_radar.send_telegram(
+                "✅ <b>黄金雷达 × 7周期趋势 × ORB 全时段提醒测试成功！</b>\n"
+                "盘前 04:00–盘后 20:00 ET 自动推送，休市 24h 可随时发 <code>/check TSLA</code> 查走势与止损。"
+            )
+            self._send_json({
+                "ok": ok,
+                "message": "已发送测试消息到你的 Telegram！" if ok else "未配置 TG_BOT_TOKEN / TG_CHAT_ID（请填写 .env 文件并重启 server.py）",
+            })
         else:
             self._send_json({"error": "Not found"}, 404)
 
 
 def main():
     threading.Thread(target=scheduler_loop, daemon=True).start()
+    if orb_radar and os.environ.get("TG_BOT_TOKEN") and os.environ.get("TG_CHAT_ID"):
+        print("[AutoUpdater] Detected TG_BOT_TOKEN & TG_CHAT_ID -> starting 24h Full-Session Telegram Bot in background...")
+        bot = orb_radar.TelegramOrbBot()
+        bot.start_background()
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.ThreadingTCPServer(("0.0.0.0", PORT), Handler) as httpd:
         print(f"Golden Radar C+ Auto-Updating Server running at http://127.0.0.1:{PORT}")

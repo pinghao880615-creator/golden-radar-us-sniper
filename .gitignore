@@ -3,3 +3,5 @@ live_scan_compact.json
 __pycache__/
 *.pyc
 .DS_Store
+watchlist_config.json
+.env
