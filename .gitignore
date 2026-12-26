@@ -5,3 +5,5 @@ __pycache__/
 .DS_Store
 watchlist_config.json
 .env
+.moomoo/
+.venv/
