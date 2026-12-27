@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>黄金雷达 · TD九转 × 口径C+ 美股狙击小程序</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f17'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2306b6d4' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23f59e0b'/%3E%3C/svg%3E" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -2994,6 +2995,7 @@
       const btn = document.getElementById("live-refresh-btn");
       const tgBadge = document.getElementById("mtf-tg-badge");
       try {
+        if (location.hostname && location.hostname.endsWith(".github.io")) throw new Error("static-pages");
         const res = await fetch("/api/status?t=" + Date.now(), { cache: "no-store" });
         if (!res.ok) throw new Error("no-api");
         const st = await res.json();
@@ -3265,7 +3267,8 @@
     const _zhOrigText = new WeakMap();
     const _zhOrigPlaceholder = new WeakMap();
     let _i18nApplying = false;
-    let _i18nScheduled = false;
+    let _i18nTimer = null;
+    let _i18nObserver = null;
 
     // Ordered longest-first phrase dictionary for clean, readable English UI translation
     const EN_PHRASE_PAIRS = [
@@ -3444,13 +3447,17 @@
     function applyDomI18n() {
       if (_i18nApplying) return;
       _i18nApplying = true;
+      if (_i18nObserver) _i18nObserver.disconnect();
       try {
         const btn = document.getElementById("lang-toggle-btn");
-        if (btn) btn.textContent = currentLang === "en" ? "🌐 中文" : "🌐 EN";
-        document.documentElement.lang = currentLang === "en" ? "en" : "zh-CN";
-        document.title = currentLang === "en"
+        const nextBtn = currentLang === "en" ? "🌐 中文" : "🌐 EN";
+        if (btn && btn.textContent !== nextBtn) btn.textContent = nextBtn;
+        const nextLang = currentLang === "en" ? "en" : "zh-CN";
+        if (document.documentElement.lang !== nextLang) document.documentElement.lang = nextLang;
+        const nextTitle = currentLang === "en"
           ? "Golden Radar · TD9 × Caliber C+ US Stock Sniper"
           : "黄金雷达 · TD九转 × 口径C+ 美股狙击助手";
+        if (document.title !== nextTitle) document.title = nextTitle;
 
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
         let node;
@@ -3474,23 +3481,31 @@
           }
         }
 
-        // Translate input placeholders
+        // Translate input placeholders only when changed
         document.querySelectorAll("input[placeholder]").forEach(inp => {
           if (currentLang === "en") {
             if (!_zhOrigPlaceholder.has(inp)) _zhOrigPlaceholder.set(inp, inp.placeholder);
-            inp.placeholder = translateInlineText(_zhOrigPlaceholder.get(inp));
+            const nextPh = translateInlineText(_zhOrigPlaceholder.get(inp));
+            if (inp.placeholder !== nextPh) inp.placeholder = nextPh;
           } else if (_zhOrigPlaceholder.has(inp)) {
-            inp.placeholder = _zhOrigPlaceholder.get(inp);
+            const origPh = _zhOrigPlaceholder.get(inp);
+            if (inp.placeholder !== origPh) inp.placeholder = origPh;
           }
         });
       } finally {
         _i18nApplying = false;
+        if (_i18nObserver && currentLang === "en") {
+          _i18nObserver.takeRecords();
+          _i18nObserver.observe(document.body, { childList: true, subtree: true });
+        }
       }
     }
 
     function setLanguage(lang) {
       currentLang = lang === "en" ? "en" : "zh";
       try { localStorage.setItem("gr_lang", currentLang); } catch (_) {}
+      clearTimeout(_i18nTimer);
+      if (_i18nObserver) _i18nObserver.disconnect();
       // Re-render dynamic views cleanly from source data when switching back to Chinese
       if (currentLang === "zh" && DATA) {
         initApp();
@@ -3502,16 +3517,14 @@
       setLanguage(currentLang === "en" ? "zh" : "en");
     });
 
-    // Keep dynamically re-rendered DOM translated automatically when in English mode
-    const _i18nObserver = new MutationObserver(() => {
-      if (currentLang !== "en" || _i18nApplying || _i18nScheduled) return;
-      _i18nScheduled = true;
-      queueMicrotask(() => {
-        _i18nScheduled = false;
-        if (currentLang === "en") applyDomI18n();
-      });
+    // Keep dynamically re-rendered DOM translated in English mode using debounced setTimeout (never microtask loop)
+    _i18nObserver = new MutationObserver(() => {
+      if (currentLang !== "en" || _i18nApplying) return;
+      clearTimeout(_i18nTimer);
+      _i18nTimer = setTimeout(() => {
+        if (currentLang === "en" && !_i18nApplying) applyDomI18n();
+      }, 60);
     });
-    _i18nObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
 
     setInterval(() => checkLiveStatus(false), 60000);
     setInterval(() => pollLiveQuotes(false), 12000);
