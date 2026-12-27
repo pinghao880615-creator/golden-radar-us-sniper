@@ -67,12 +67,15 @@
         <p id="header-meta" class="text-xs text-[var(--muted-foreground)] mt-1"></p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <button id="lang-toggle-btn" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--primary)] bg-[var(--card)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] cursor-pointer transition" title="切换界面语言 / Switch Chinese & English">
+          🌐 EN
+        </button>
         <span id="live-quote-pill" class="text-xs font-mono px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--primary)]">⚡ 实时现价同步中...</span>
         <button id="quote-pulse-btn" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] cursor-pointer transition" title="立即拉取最新盘前/盘中/盘后/夜盘实时价格">
           ⚡ 刷新现价
         </button>
-        <button id="finnhub-key-btn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer transition" title="在 GitHub Pages 静态网页开启 5 秒浏览器直连实时行情（需免费 Finnhub API Key）">
-          🔑 秒级实时源
+        <button id="finnhub-key-btn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer transition" title="可选：在公开 GitHub Pages 开启浏览器直连秒级现价（VPS 连 Moomoo LV3 时无需配置）">
+          🔑 可选直连源
         </button>
         <span id="auto-update-pill" class="text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]">🟢 每日全自动更新已就绪</span>
         <button id="live-refresh-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition">
@@ -107,9 +110,6 @@
       </button>
       <button data-tab="calc" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         🧮 口径C+ 仓位计算器
-      </button>
-      <button data-tab="backtest" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
-        📈 口径B/C/C+ 实测对比
       </button>
       <button data-tab="ledger" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         📒 历史推荐账本 & 复盘优化
@@ -263,25 +263,6 @@
       </div>
     </section>
 
-    <!-- TAB 4: Backtest Comparison & Sector Heatmap -->
-    <section id="tab-backtest" class="hidden space-y-4">
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5" id="bt-cards"></div>
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-bold">口径 B vs 口径 C vs 口径 C+ 90日实盘因果回测</h3>
-            <span class="text-xs text-[var(--muted-foreground)]">已扣 0.08% 双边滑点与佣金</span>
-          </div>
-          <div id="bt-bars" class="space-y-3"></div>
-          <div id="bt-extra" class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[var(--border)] text-xs"></div>
-        </div>
-        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-          <h3 class="text-sm font-bold">11 大美股主题板块实时强弱热力（含医疗 / 生物科技）</h3>
-          <div id="sector-heatmap" class="space-y-2 text-xs"></div>
-        </div>
-      </div>
-    </section>
-
     <!-- TAB 6: Historical Picks Ledger & Auto-Optimization -->
     <section id="tab-ledger" class="hidden space-y-4">
       <div id="ledger-kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
@@ -302,8 +283,21 @@
 
       <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-bold">📋 历史推荐全量账本（15m RTH 严格因果实盘回测）</h2>
+          <div>
+            <h2 class="text-sm font-bold">📋 历史推荐全量账本（15m RTH 严格因果实盘回测）</h2>
+            <div id="ledger-export-msg" class="text-xs text-[var(--success)] mt-0.5 hidden"></div>
+          </div>
           <div class="flex flex-wrap items-center gap-1.5">
+            <button id="ledger-export-xlsx" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--success)] text-white hover:opacity-90 cursor-pointer transition" title="下载标准多工作表 Excel (.xlsx) 含全量账本与统计汇总">
+              📥 导出 Excel (.xlsx)
+            </button>
+            <button id="ledger-export-csv" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer transition" title="下载 UTF-8 BOM CSV 文件，可直接导入 Google Sheets 或 Excel">
+              📄 导出 CSV (Google Sheet)
+            </button>
+            <button id="ledger-copy-gsheet" class="text-xs font-semibold px-2.5 py-1 rounded-lg border border-[var(--primary)] bg-[var(--background)] text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] cursor-pointer transition" title="复制制表符表格，打开 sheets.new 按 Ctrl+V 直接粘贴成表">
+              📋 复制到 Google Sheet
+            </button>
+            <span class="hidden sm:inline text-[var(--border)] mx-0.5">|</span>
             <button data-lfilter="ALL" class="lpill pill-btn active text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">全部记录</button>
             <button data-lfilter="TRIGGERED" class="lpill pill-btn text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">已触发交易</button>
             <button data-lfilter="SAVED" class="lpill pill-btn text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">🛡️ 避坑作废</button>
@@ -1355,84 +1349,324 @@
       `;
     }
 
-    // --- TAB 4: Backtest & Sector Heatmap ---
-    function renderBacktest() {
-      const bt = DATA.backtest;
-      const cards = [
-        { name: "口径 B · 裸方向持仓", tag: "无止损 / 不看触发", d: bt.caliber_B, best: false },
-        { name: "口径 C · 标准实战 SOP", tag: "1R锁50% + 0%保本", d: bt.caliber_C, best: false },
-        { name: "🏆 口径 C+ · 呼吸锁盈 + 尾仓追踪", tag: "胜率 & 盈亏比双冠军", d: bt.caliber_C_plus, best: true }
+    // --- Ledger Export Engine: Native Multi-Sheet Excel (.xlsx), UTF-8 BOM CSV & Google Sheets TSV ---
+    function getFilteredLedgerRows() {
+      const L = DATA && DATA.ledger;
+      if (!L || !Array.isArray(L.entries)) return [];
+      return L.entries.filter(e => {
+        const a = e.audit || {};
+        if (state.ledgerFilter === "TRIGGERED") return !!a.triggered;
+        if (state.ledgerFilter === "SAVED") return ["INVALIDATED_GAP_SL", "INVALIDATED_BEFORE_TRIGGER", "EXPIRED_GAP_PAST_TP1"].includes(a.status);
+        if (state.ledgerFilter === "LONG") return e.direction === "LONG";
+        if (state.ledgerFilter === "SHORT") return e.direction === "SHORT";
+        return true;
+      });
+    }
+
+    function buildLedgerExportMatrix() {
+      const rows = getFilteredLedgerRows();
+      const isEn = currentLang === "en";
+      const headers = isEn
+        ? [
+            "Rec Date", "Symbol", "Company", "Direction", "Sector", "Playbook", "Timeframe", "Valid Until",
+            "Rec Price ($)", "Trigger ($)", "Stop Loss ($)", "TP1 ($)", "TP2 ($)", "Risk (%)",
+            "Latest Price ($)", "Triggered", "Caliber C+ Status", "C+ Net PnL (%)", "Bare PnL (%)",
+            "Max Favorable (%)", "Max Adverse (%)", "Diagnosis"
+          ]
+        : [
+            "推荐日", "代码", "公司名", "方向", "板块", "战法", "周期", "有效期至",
+            "推荐价($)", "触发价($)", "止损价($)", "TP1($)", "TP2($)", "止损幅度(%)",
+            "最新价($)", "是否触发", "口径C+实盘状态", "C+净盈亏(%)", "裸方向盈亏(%)",
+            "最大浮盈(%)", "最大回撤(%)", "复盘诊断"
+          ];
+      const dataRows = rows.map(e => {
+        const a = e.audit || {};
+        const num = v => (v != null && v !== "" && !Number.isNaN(Number(v))) ? Number(Number(v).toFixed(2)) : "";
+        return [
+          e.rec_date || "",
+          e.symbol || "",
+          e.name || "",
+          e.direction || "",
+          isEn ? translateInlineText(e.sector || "") : (e.sector || ""),
+          e.playbook || "",
+          e.timeframe || "",
+          e.valid_until || "",
+          num(e.rec_price),
+          num(e.trigger),
+          num(e.sl),
+          num(e.tp1),
+          num(e.tp2),
+          num(e.risk_pct),
+          num(a.latest_price != null ? a.latest_price : e.rec_price),
+          a.triggered ? (isEn ? "YES" : "已触发") : (isEn ? "NO" : "未触发"),
+          isEn ? (a.status || "") : (a.status_zh || a.status || ""),
+          num(a.cp_pnl != null ? a.cp_pnl : 0),
+          num(a.bare_pnl != null ? a.bare_pnl : 0),
+          num(a.max_favorable != null ? a.max_favorable : 0),
+          num(a.max_adverse != null ? a.max_adverse : 0),
+          a.diagnosis || ""
+        ];
+      });
+      return { headers, dataRows, count: rows.length };
+    }
+
+    function buildLedgerSummaryMatrix() {
+      const L = (DATA && DATA.ledger) || {};
+      const isEn = currentLang === "en";
+      const rows = [
+        [isEn ? "Metric" : "指标", isEn ? "Value" : "数值", isEn ? "Notes" : "说明"],
+        [isEn ? "Total Logged Picks" : "累计历史推荐数", Number(L.total_logged || 0), ""],
+        [isEn ? "Triggered Trades" : "已触发实盘笔数", Number(L.triggered_count || 0), ""],
+        [isEn ? "Waiting Trigger" : "有效期内待触发", Number(L.waiting_count || 0), ""],
+        [isEn ? "Saved Before Trigger (0% Loss)" : "口径C+避坑拦截(0%亏损)", Number(L.saved_before_trigger || 0), ""],
+        [isEn ? "Caliber C+ Win Rate (%)" : "口径C+ 实盘胜率(%)", L.cp_win_rate != null ? Number(L.cp_win_rate) : "", ""],
+        [isEn ? "Caliber C+ Avg PnL (%)" : "口径C+ 单笔均盈(%)", L.cp_avg_pnl != null ? Number(L.cp_avg_pnl) : 0, ""],
+        [isEn ? "Bare Direction Win Rate (%)" : "裸方向胜率(%)", L.bare_win_rate != null ? Number(L.bare_win_rate) : "", ""],
+        [isEn ? "Bare Direction Avg PnL (%)" : "裸方向均盈(%)", L.bare_avg_pnl != null ? Number(L.bare_avg_pnl) : 0, ""],
+        ["", "", ""],
+        [isEn ? "Sector Breakdown" : "各板块表现", isEn ? "Total / Triggered / Saved" : "总数 / 触发 / 避坑", isEn ? "Avg Bare PnL (%) | Weight" : "裸方向均盈(%) | 权重"]
       ];
+      (L.by_sector || []).forEach(s => {
+        rows.push([
+          isEn ? translateInlineText(s.sector || "") : (s.sector || ""),
+          `${s.total} / ${s.triggered} / ${s.saved}`,
+          `${fmtSign(s.avg_bare_pnl || 0)} | ${Number(s.weight || 1).toFixed(2)}x`
+        ]);
+      });
+      return rows;
+    }
 
-      document.getElementById("bt-cards").innerHTML = cards.map(c => `
-        <div class="bg-[var(--card)] border rounded-xl p-4 space-y-2" style="border-color:${c.best ? 'var(--primary)' : 'var(--border)'}">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold">${c.name}</span>
-            <span class="text-xs px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">${c.tag}</span>
-          </div>
-          <div class="grid grid-cols-3 gap-2 pt-1 font-mono">
-            <div>
-              <div class="text-xs text-[var(--muted-foreground)]">胜率</div>
-              <div class="text-lg font-bold" style="color:${c.best ? 'var(--success)' : 'var(--foreground)'}">${c.d.win_rate}%</div>
-            </div>
-            <div>
-              <div class="text-xs text-[var(--muted-foreground)]">单笔均盈</div>
-              <div class="text-lg font-bold" style="color:${c.d.avg_pnl >= 0 ? 'var(--success)' : 'var(--error)'}">${fmtSign(c.d.avg_pnl)}</div>
-            </div>
-            <div>
-              <div class="text-xs text-[var(--muted-foreground)]">盈亏比 PF</div>
-              <div class="text-lg font-bold">${c.d.pf}</div>
-            </div>
-          </div>
-          <div class="text-xs text-[var(--muted-foreground)]">样本量：${c.d.trades} 笔历史实盘因果交易</div>
-        </div>
-      `).join("");
+    function _xmlEsc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    }
 
-      const barItems = [
-        { label: "口径 B (裸方向)", wr: bt.caliber_B.win_rate, pf: bt.caliber_B.pf, col: "var(--muted-foreground)" },
-        { label: "口径 C (标准保本)", wr: bt.caliber_C.win_rate, pf: bt.caliber_C.pf, col: "var(--warning)" },
-        { label: "口径 C+ (升级引擎)", wr: bt.caliber_C_plus.win_rate, pf: bt.caliber_C_plus.pf, col: "var(--success)" }
+    function _colLetter(idx) {
+      let s = "", n = idx + 1;
+      while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+      return s;
+    }
+
+    function _sheetXml(rows) {
+      let xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+      for (let r = 0; r < rows.length; r++) {
+        xml += `<row r="${r + 1}">`;
+        const row = rows[r];
+        for (let c = 0; c < row.length; c++) {
+          const val = row[c];
+          if (val === "" || val == null) continue;
+          const ref = _colLetter(c) + (r + 1);
+          const styleAttr = r === 0 ? ' s="1"' : "";
+          if (typeof val === "number" && Number.isFinite(val)) {
+            xml += `<c r="${ref}"${styleAttr}><v>${val}</v></c>`;
+          } else {
+            xml += `<c r="${ref}" t="inlineStr"${styleAttr}><is><t>${_xmlEsc(val)}</t></is></c>`;
+          }
+        }
+        xml += "</row>";
+      }
+      xml += "</sheetData></worksheet>";
+      return xml;
+    }
+
+    // Minimal zero-dependency ZIP Store builder (standard OOXML .xlsx compatible with Excel & Google Sheets)
+    function _buildZipStore(files) {
+      const enc = new TextEncoder();
+      const crcTable = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        crcTable[i] = c >>> 0;
+      }
+      const crc32 = bytes => {
+        let c = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      };
+      const localParts = [], centralParts = [];
+      let offset = 0;
+      for (const f of files) {
+        const nameBytes = enc.encode(f.name);
+        const dataBytes = enc.encode(f.content);
+        const crc = crc32(dataBytes);
+        const lh = new ArrayBuffer(30);
+        const lv = new DataView(lh);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+        lv.setUint16(8, 0, true);      // Store (no compression)
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, dataBytes.length, true);
+        lv.setUint32(22, dataBytes.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        localParts.push(new Uint8Array(lh), nameBytes, dataBytes);
+
+        const ch = new ArrayBuffer(46);
+        const cv = new DataView(ch);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, dataBytes.length, true);
+        cv.setUint32(24, dataBytes.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        centralParts.push(new Uint8Array(ch), nameBytes);
+        offset += 30 + nameBytes.length + dataBytes.length;
+      }
+      const cdSize = centralParts.reduce((a, b) => a + b.length, 0);
+      const eocd = new ArrayBuffer(22);
+      const ev = new DataView(eocd);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, files.length, true);
+      ev.setUint16(10, files.length, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+      return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+    }
+
+    function _triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 300);
+    }
+
+    function _showLedgerExportMsg(text) {
+      const el = document.getElementById("ledger-export-msg");
+      if (!el) return;
+      el.textContent = text;
+      el.classList.remove("hidden");
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add("hidden"), 6000);
+    }
+
+    function exportLedgerXlsx() {
+      const { headers, dataRows, count } = buildLedgerExportMatrix();
+      if (!count) { _showLedgerExportMsg(currentLang === "en" ? "⚠️ No ledger rows to export." : "⚠️ 当前筛选无记录可导出。"); return; }
+      const summaryRows = buildLedgerSummaryMatrix();
+      const s1Name = currentLang === "en" ? "Full Ledger" : "历史推荐全量账本";
+      const s2Name = currentLang === "en" ? "Summary" : "实盘统计汇总";
+      const files = [
+        {
+          name: "[Content_Types].xml",
+          content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+            '<Default Extension="xml" ContentType="application/xml"/>' +
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+            '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+            '</Types>'
+        },
+        {
+          name: "_rels/.rels",
+          content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+            '</Relationships>'
+        },
+        {
+          name: "xl/workbook.xml",
+          content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+            `<sheets><sheet name="${_xmlEsc(s1Name)}" sheetId="1" r:id="rId1"/><sheet name="${_xmlEsc(s2Name)}" sheetId="2" r:id="rId2"/></sheets>` +
+            '</workbook>'
+        },
+        {
+          name: "xl/_rels/workbook.xml.rels",
+          content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>' +
+            '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+            '</Relationships>'
+        },
+        {
+          name: "xl/styles.xml",
+          content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+            '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+            '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+            '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+            '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+            '</styleSheet>'
+        },
+        { name: "xl/worksheets/sheet1.xml", content: _sheetXml([headers, ...dataRows]) },
+        { name: "xl/worksheets/sheet2.xml", content: _sheetXml(summaryRows) }
       ];
-      document.getElementById("bt-bars").innerHTML = barItems.map(b => `
-        <div class="space-y-1 text-xs">
-          <div class="flex justify-between font-mono">
-            <span class="font-medium">${b.label}</span>
-            <span>胜率 <strong>${b.wr}%</strong> · PF <strong>${b.pf}</strong></span>
-          </div>
-          <div class="w-full h-3 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden">
-            <div class="h-full rounded-full" style="width:${Math.min(100, b.wr)}%; background:${b.col}"></div>
-          </div>
-        </div>
-      `).join("");
+      const dt = (DATA && DATA.market_date) || new Date().toISOString().slice(0, 10);
+      const fname = `golden_radar_ledger_${dt}.xlsx`;
+      _triggerDownload(_buildZipStore(files), fname);
+      _showLedgerExportMsg(
+        currentLang === "en"
+          ? `✅ Exported ${count} rows (2 sheets) to ${fname} — opens directly in Excel & Google Sheets!`
+          : `✅ 已导出 ${count} 条记录（含全量账本 + 汇总 2 个工作表）至 ${fname}，可直接用 Excel 或 Google Sheets 打开！`
+      );
+    }
 
-      document.getElementById("bt-extra").innerHTML = [
-        ["C+ 做多胜率/均盈", `${bt.cp_long.win_rate}% / ${fmtSign(bt.cp_long.avg_pnl)}`],
-        ["C+ 做空胜率/均盈", `${bt.cp_short.win_rate}% / ${fmtSign(bt.cp_short.avg_pnl)}`],
-        ["25% 尾仓吃大肉", `${bt.tail_wins} 笔`],
-        ["呼吸止损防洗盘救回", `${bt.breathe_saved} 笔`]
-      ].map(([k, v]) => `
-        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-          <div class="text-[var(--muted-foreground)]">${k}</div>
-          <div class="font-mono font-bold mt-0.5">${v}</div>
-        </div>
-      `).join("");
+    function exportLedgerCsv() {
+      const { headers, dataRows, count } = buildLedgerExportMatrix();
+      if (!count) { _showLedgerExportMsg(currentLang === "en" ? "⚠️ No ledger rows to export." : "⚠️ 当前筛选无记录可导出。"); return; }
+      const escCsv = v => {
+        const s = String(v == null ? "" : v);
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const lines = [headers.map(escCsv).join(","), ...dataRows.map(r => r.map(escCsv).join(","))];
+      // UTF-8 BOM ensures Excel & Google Sheets display Chinese characters cleanly with zero garbling
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const dt = (DATA && DATA.market_date) || new Date().toISOString().slice(0, 10);
+      const fname = `golden_radar_ledger_${dt}.csv`;
+      _triggerDownload(blob, fname);
+      _showLedgerExportMsg(
+        currentLang === "en"
+          ? `✅ Exported ${count} rows to ${fname} (UTF-8 BOM ready for Google Sheets → File → Import).`
+          : `✅ 已导出 ${count} 条记录至 ${fname}（UTF-8 防乱码，可在 Google Sheets 点击「文件 → 导入」打开）。`
+      );
+    }
 
-      document.getElementById("sector-heatmap").innerHTML = (DATA.sectors || []).map(s => {
-        const up = s.avg_chg >= 0;
-        return `
-        <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="font-medium">${s.sector} <span class="text-[var(--muted-foreground)]">(${s.count}只)</span></span>
-            <span class="font-mono font-semibold" style="color:${up ? 'var(--success)' : 'var(--error)'}">${fmtSign(s.avg_chg)}</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <div class="flex-1 h-2 rounded-full bg-[var(--card)] overflow-hidden">
-              <div class="h-full rounded-full" style="width:${s.above_50_pct}%; background:${s.above_50_pct >= 50 ? 'var(--success)' : 'var(--error)'}"></div>
-            </div>
-            <span class="font-mono text-[var(--muted-foreground)] w-20 text-right">${s.above_50_pct}% >50MA</span>
-          </div>
-        </div>`;
-      }).join("");
+    async function copyLedgerForGoogleSheets() {
+      const { headers, dataRows, count } = buildLedgerExportMatrix();
+      if (!count) { _showLedgerExportMsg(currentLang === "en" ? "⚠️ No ledger rows to copy." : "⚠️ 当前筛选无记录可复制。"); return; }
+      const cleanCell = v => String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ");
+      const tsv = [headers.map(cleanCell).join("\t"), ...dataRows.map(r => r.map(cleanCell).join("\t"))].join("\n");
+      try {
+        await navigator.clipboard.writeText(tsv);
+        _showLedgerExportMsg(
+          currentLang === "en"
+            ? `✅ Copied ${count} rows to clipboard! Open sheets.new and press Ctrl+V (or Cmd+V) to paste directly.`
+            : `✅ 已复制 ${count} 行完整表格！打开 Google Sheets（sheets.new）按 Ctrl+V / Cmd+V 直接粘贴成表！`
+        );
+      } catch (e) {
+        _showLedgerExportMsg(currentLang === "en" ? "⚠️ Clipboard blocked; please use CSV or Excel export." : "⚠️ 浏览器拦截剪贴板，请直接点击左侧 Excel 或 CSV 导出。");
+      }
     }
 
     // --- TAB 5: Interactive SOP Checklist ---
@@ -1469,9 +1703,10 @@
 
     // --- Navigation & Cross-Tab Actions ---
     function switchTab(tab) {
+      if (tab === "backtest") tab = "picks";
       state.tab = tab;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-      ["picks", "mtf", "orb", "chart", "calc", "backtest", "ledger", "sop"].forEach(t => {
+      ["picks", "mtf", "orb", "chart", "calc", "ledger", "sop"].forEach(t => {
         const el = document.getElementById("tab-" + t);
         if (el) el.classList.toggle("hidden", t !== tab);
       });
@@ -2598,7 +2833,6 @@
       renderHeaderAndMarket();
       populateFilters();
       renderPicks();
-      renderBacktest();
       renderLedger();
       renderSOP();
       if (DATA.intraday_orb && !ORB_DATA) ORB_DATA = DATA.intraday_orb;
@@ -2606,7 +2840,13 @@
       renderOrbTab();
       renderMtfTab();
       if (allPicks().length) loadCalcPreset(allPicks()[0].symbol);
+      if (currentLang === "en") applyDomI18n();
     }
+
+    // Ledger Export Button Listeners
+    document.getElementById("ledger-export-xlsx").addEventListener("click", exportLedgerXlsx);
+    document.getElementById("ledger-export-csv").addEventListener("click", exportLedgerCsv);
+    document.getElementById("ledger-copy-gsheet").addEventListener("click", copyLedgerForGoogleSheets);
 
     // Event Listeners
     document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
@@ -3017,6 +3257,261 @@
       } catch (_) {}
       await pollLiveQuotes(true);
     });
+
+    // ==================== Lossless CN / EN Bilingual Switcher ====================
+    let currentLang = "zh";
+    try { currentLang = localStorage.getItem("gr_lang") === "en" ? "en" : "zh"; } catch (_) {}
+
+    const _zhOrigText = new WeakMap();
+    const _zhOrigPlaceholder = new WeakMap();
+    let _i18nApplying = false;
+    let _i18nScheduled = false;
+
+    // Ordered longest-first phrase dictionary for clean, readable English UI translation
+    const EN_PHRASE_PAIRS = [
+      ["黄金雷达 · TD九转 × 口径C+ 美股狙击助手", "Golden Radar · TD9 × Caliber C+ US Stock Sniper"],
+      ["15-Skill CIO 实时投研引擎", "15-Skill CIO Live Research Engine"],
+      ["每日全自动更新已就绪", "Daily Auto-Update Ready"],
+      ["每日自动更新 (05:15 & 21:00 MYT)", "Auto-Updated Daily (05:15 & 21:00 MYT)"],
+      ["全自动运行中 · 下次更新", "Live Server · Next Scan"],
+      ["正在全网抓取 11 大板块真实行情...", "Scanning 11 US Sectors Live..."],
+      ["已触发实时扫描，约 60 秒自动更新...", "Live Scan Triggered (~60s)..."],
+      ["实时现价同步中...", "Syncing Live Prices..."],
+      ["现价已就绪 (点右侧🔑可开5秒直连)", "Prices Ready (Click 🔑 for Optional 5s Direct Feed)"],
+      ["云端现价脉冲", "Cloud Quote Pulse"],
+      ["Moomoo LV3 实时", "Moomoo LV3 Live"],
+      ["Finnhub 秒级实时", "Finnhub Live"],
+      ["实时行情", "Live Quotes"],
+      ["⚡ 刷新现价", "⚡ Refresh Prices"],
+      ["🔑 可选直连源", "🔑 Optional Direct Feed"],
+      ["🔄 重扫全市场", "🔄 Rescan Market"],
+      ["🔄 立即刷新真实行情", "🔄 Rescan Market"],
+      ["扫描中...", "Scanning..."],
+      // Navigation Tabs
+      ["🏆 CIO 每日精选 (2–5只)", "🏆 CIO Daily Picks (2–5)"],
+      ["🔮 7周期趋势 & 止损诊断", "🔮 7-TF Trend & Stop-Loss"],
+      ["⚡ 全时段 ORB 双向雷达", "⚡ Full-Session ORB Radar"],
+      ["📊 主图黄金雷达看盘", "📊 Golden Radar Chart"],
+      ["🧮 口径C+ 仓位计算器", "🧮 Caliber C+ Calculator"],
+      ["📒 历史推荐账本 & 复盘优化", "📒 Historical Ledger & Review"],
+      ["✅ 黄金雷达 SOP 检核单", "✅ Golden Radar SOP"],
+      // Tab 1 Filters & Sectors
+      ["🏆 CIO 每日严选 (2–5只)", "🏆 CIO Elite (2–5)"],
+      ["全部候补 (多+空)", "All Candidates (Long+Short)"],
+      ["📈 精选做多", "📈 Long Picks"],
+      ["📉 精选做空", "📉 Short Picks"],
+      ["全部 11 大板块（含医疗）", "All 11 Sectors (incl. Healthcare)"],
+      ["搜索代码或名称...", "Search ticker or company..."],
+      ["医疗 / 生物科技", "Healthcare / Biotech"],
+      ["核电 / 电力", "Nuclear / Power"],
+      ["硬体 / 光模块", "Hardware / Optical"],
+      ["软体 / 云", "Software / Cloud"],
+      ["通信 / 传媒", "Telecom / Media"],
+      ["虚拟货币相关", "Crypto Related"],
+      ["网络安全", "Cybersecurity"],
+      ["AI / 算力", "AI / Compute"],
+      ["半导体", "Semiconductors"],
+      ["科技综合", "Tech Services"],
+      // Market KPIs
+      ["标普 SPY", "S&P 500 SPY"],
+      ["纳指 QQQ", "Nasdaq QQQ"],
+      ["恐慌 VIX", "Volatility VIX"],
+      ["市场宽度", "Market Breadth"],
+      ["美债 10Y", "US 10Y Yield"],
+      ["跨市场体制", "Cross-Market Regime"],
+      ["组合风控与压力测试", "Portfolio Risk & Stress Test"],
+      // Pick Cards
+      ["全 15-Skill 真实证据链", "15-Skill Verified Evidence"],
+      ["1年真实因果回测：", "1Y Causal Backtest: "],
+      ["1年实测", "1Y BT"],
+      ["全池", "Pool"],
+      ["均盈", "Avg PnL"],
+      ["实测达成", "Hit Rate"],
+      ["产业链：", "Supply Chain: "],
+      ["四维结构：", "4D Structure: "],
+      ["筹码/形态：", "AVWAP/Pattern: "],
+      ["估值/DCF：", "Valuation/DCF: "],
+      ["财报信用/机构：", "Earnings/Inst: "],
+      ["机构持股", "Inst Owned"],
+      ["期权GEX：", "Options GEX: "],
+      ["SEC事件雷达：", "SEC Event Radar: "],
+      ["高波动·低杠杆", "High Vol · Low Lev"],
+      ["建议仓位", "Pos Mult"],
+      ["入场时效：", "Validity: "],
+      ["个交易日内有效", "trading days valid"],
+      ["超期未突破触发价或先破止损位，本信号自动作废撤单。", "Cancel if untriggered by expiry or stop-loss breaches first."],
+      ["右侧触发价", "Entry Trigger"],
+      ["硬止损 SL", "Hard Stop SL"],
+      ["TP1 锁40%", "TP1 (40%)"],
+      ["TP2 锁35%", "TP2 (35%)"],
+      ["已站上右侧触发价", "Above Trigger"],
+      ["已跌破右侧触发价", "Below Trigger"],
+      ["已达 TP1 锁盈区", "TP1 Hit Zone"],
+      ["已达 TP2", "TP2 Hit"],
+      ["已跌破止损 SL", "Stop Hit"],
+      ["已涨破止损 SL", "Stop Hit"],
+      ["距触发", "To Trigger"],
+      ["财务排雷", "Short Audit"],
+      ["财报:", "Earnings:"],
+      ["📊 雷达看盘", "📊 Chart"],
+      ["🔮 7周期止损", "🔮 7-TF Stops"],
+      ["🧮 算仓位", "🧮 Size Calc"],
+      // Ledger Tab & Exports
+      ["🧠 自动复盘诊断 & 选股参数优化建议", "🧠 Auto Post-Mortem & Parameter Optimization"],
+      ["每日自动反馈校准选股权重", "Daily feedback auto-calibrates weights"],
+      ["📊 各板块实盘表现 & 自动校准权重", "📊 Sector Live Performance & Auto Weights"],
+      ["📋 历史推荐全量账本（15m RTH 严格因果实盘回测）", "📋 Full Historical Picks Ledger (15m RTH Strict Causal Audit)"],
+      ["📥 导出 Excel (.xlsx)", "📥 Export Excel (.xlsx)"],
+      ["📄 导出 CSV (Google Sheet)", "📄 Export CSV (Google Sheets)"],
+      ["📋 复制到 Google Sheet", "📋 Copy for Google Sheets"],
+      ["全部记录", "All Entries"],
+      ["已触发交易", "Triggered"],
+      ["🛡️ 避坑作废", "🛡️ Avoided / Invalidated"],
+      ["仅做多", "Long Only"],
+      ["仅做空", "Short Only"],
+      ["累计记录历史推荐", "Total Logged Picks"],
+      ["🛡️ 口径C+ 避坑拦截", "🛡️ C+ Avoided Losses"],
+      ["未触发先破损/跳空，0%亏损", "Invalidated pre-trigger, 0% loss"],
+      ["🏆 口径C+ 实盘胜率 / 均盈", "🏆 Caliber C+ Win Rate / Avg"],
+      ["📊 裸方向对照 (若硬买硬空)", "📊 Bare Direction Benchmark"],
+      ["推荐日", "Rec Date"],
+      ["标的 / 板块", "Ticker / Sector"],
+      ["触发 / 止损", "Trigger / SL"],
+      ["最新价", "Latest"],
+      ["口径C+ 实盘状态", "Caliber C+ Status"],
+      ["C+ 净盈亏", "C+ Net PnL"],
+      ["裸方向", "Bare PnL"],
+      ["复盘诊断", "Diagnosis"],
+      // 7-TF & Champion Tab
+      ["5 大冠军交易策略联合诊断", "5 Champion Strategy Modules"],
+      ["反弹/反转风险温度计", "Bounce / Reversal Risk Thermometer"],
+      ["三级精准止损阶梯", "3-Tier Structural Stop-Loss Ladder"],
+      ["紧止损 (超短线)", "SL1 Tight (Intraday)"],
+      ["标准防洗盘止损", "SL2 Anti-Sweep (Swing)"],
+      ["趋势彻底反转底线", "SL3 Trend Invalidation"],
+      ["趋势彻底破位底线", "SL3 Trend Invalidation"],
+      ["做空视角 (防暴涨/防轧空)", "Short View (Anti-Squeeze)"],
+      ["做多视角 (防破位/防见顶)", "Long View (Anti-Breakdown)"],
+      // Calculator & SOP
+      ["1. 账户风控参数（可实时拖动调整）", "1. Account Risk Parameters"],
+      ["2. 口径 C+ 三段式实盘挂单方案（小白可直接照抄）", "2. Caliber C+ 3-Stage Order Execution Plan"],
+      ["账户总资金 ($)", "Account Equity ($)"],
+      ["单笔基准风险 (%)", "Risk Per Trade (%)"],
+      ["操作方向", "Direction"],
+      ["止损价 SL ($)", "Stop Loss ($)"],
+      ["市场红绿灯动态仓位系数", "Market Risk Gate Pos Multiplier"],
+      ["黄金雷达 SOP 下单前 6 步铁律检核单", "Golden Radar Pre-Trade 6-Step SOP Checklist"],
+      // Common short terms (keep near end so longer phrases match first)
+      ["📈 做多", "📈 LONG"],
+      ["📉 做空", "📉 SHORT"],
+      ["做多", "LONG"],
+      ["做空", "SHORT"],
+      ["方向", "Side"],
+      ["胜率", "Win Rate"],
+      ["权重", "Weight"],
+      ["现价", "Price"],
+      ["盘中", "RTH"],
+      ["盘前", "PRE"],
+      ["盘后", "POST"],
+      ["夜盘", "OVERNIGHT"],
+      ["休市", "CLOSED"],
+      ["待触发", "Waiting"],
+      ["已触发", "Triggered"],
+      ["避坑", "Saved"],
+      ["强多", "Strong Bull"],
+      ["偏多", "Bull"],
+      ["震荡", "Neutral"],
+      ["偏空", "Bear"],
+      ["强空", "Strong Bear"],
+      ["分钟", "m"],
+      ["小时", "h"],
+      ["日线", "1D"],
+      ["周线", "1W"],
+      ["笔", " trades"],
+      ["只", " stocks"]
+    ];
+
+    function translateInlineText(str) {
+      if (!str || currentLang !== "en") return str;
+      let out = str;
+      for (let i = 0; i < EN_PHRASE_PAIRS.length; i++) {
+        const [zh, en] = EN_PHRASE_PAIRS[i];
+        if (out.includes(zh)) out = out.split(zh).join(en);
+      }
+      return out;
+    }
+
+    function applyDomI18n() {
+      if (_i18nApplying) return;
+      _i18nApplying = true;
+      try {
+        const btn = document.getElementById("lang-toggle-btn");
+        if (btn) btn.textContent = currentLang === "en" ? "🌐 中文" : "🌐 EN";
+        document.documentElement.lang = currentLang === "en" ? "en" : "zh-CN";
+        document.title = currentLang === "en"
+          ? "Golden Radar · TD9 × Caliber C+ US Stock Sniper"
+          : "黄金雷达 · TD九转 × 口径C+ 美股狙击助手";
+
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+        let node;
+        while ((node = walker.nextNode())) {
+          const parent = node.parentElement;
+          if (!parent) continue;
+          const tag = parent.tagName;
+          if (tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || parent.id === "lang-toggle-btn") continue;
+          const cur = node.nodeValue;
+          if (!cur || !cur.trim()) continue;
+          if (currentLang === "en") {
+            if (!_zhOrigText.has(node)) _zhOrigText.set(node, cur);
+            const orig = _zhOrigText.get(node);
+            const translated = translateInlineText(orig);
+            if (translated !== cur) node.nodeValue = translated;
+          } else {
+            if (_zhOrigText.has(node)) {
+              const orig = _zhOrigText.get(node);
+              if (orig !== cur) node.nodeValue = orig;
+            }
+          }
+        }
+
+        // Translate input placeholders
+        document.querySelectorAll("input[placeholder]").forEach(inp => {
+          if (currentLang === "en") {
+            if (!_zhOrigPlaceholder.has(inp)) _zhOrigPlaceholder.set(inp, inp.placeholder);
+            inp.placeholder = translateInlineText(_zhOrigPlaceholder.get(inp));
+          } else if (_zhOrigPlaceholder.has(inp)) {
+            inp.placeholder = _zhOrigPlaceholder.get(inp);
+          }
+        });
+      } finally {
+        _i18nApplying = false;
+      }
+    }
+
+    function setLanguage(lang) {
+      currentLang = lang === "en" ? "en" : "zh";
+      try { localStorage.setItem("gr_lang", currentLang); } catch (_) {}
+      // Re-render dynamic views cleanly from source data when switching back to Chinese
+      if (currentLang === "zh" && DATA) {
+        initApp();
+      }
+      applyDomI18n();
+    }
+
+    document.getElementById("lang-toggle-btn").addEventListener("click", () => {
+      setLanguage(currentLang === "en" ? "zh" : "en");
+    });
+
+    // Keep dynamically re-rendered DOM translated automatically when in English mode
+    const _i18nObserver = new MutationObserver(() => {
+      if (currentLang !== "en" || _i18nApplying || _i18nScheduled) return;
+      _i18nScheduled = true;
+      queueMicrotask(() => {
+        _i18nScheduled = false;
+        if (currentLang === "en") applyDomI18n();
+      });
+    });
+    _i18nObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
 
     setInterval(() => checkLiveStatus(false), 60000);
     setInterval(() => pollLiveQuotes(false), 12000);
