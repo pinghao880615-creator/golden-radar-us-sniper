@@ -263,9 +263,17 @@ def _parse_moomoo_time_key(tk):
 
 def _current_us_session_tag():
     now_et = datetime.datetime.now(tz=ET)
-    if now_et.weekday() >= 5:
-        return "CLOSED", "休市"
+    wd = now_et.weekday()  # 0=Mon .. 4=Fri, 5=Sat, 6=Sun
     t = now_et.time()
+    # US 24h Overnight (Blue Ocean ATS) runs Sun 20:00 ET through Fri 04:00 ET
+    if wd == 5:
+        return "CLOSED", "休市"
+    if wd == 6:
+        if t >= datetime.time(20, 0):
+            return "OVERNIGHT", "夜盘"
+        return "CLOSED", "休市"
+    if wd == 4 and t >= datetime.time(20, 0):
+        return "CLOSED", "休市"
     if datetime.time(9, 30) <= t < datetime.time(16, 0):
         return "RTH", "盘中"
     if datetime.time(4, 0) <= t < datetime.time(9, 30):
@@ -408,35 +416,67 @@ def _fetch_moomoo_cli_quotes_batch(symbols):
                 return _safe_float(obj.get("price") or obj.get("last_price") or obj.get("cur_price"))
             return _safe_float(obj)
 
-        pre_p = _sub_px(r.get("pre_market") or r.get("pre_price"))
-        after_p = _sub_px(r.get("after_market") or r.get("after_price"))
-        night_p = _sub_px(r.get("overnight") or r.get("overnight_price"))
+        pre_obj = r.get("pre_market") if isinstance(r.get("pre_market"), dict) else {}
+        after_obj = r.get("after_market") if isinstance(r.get("after_market"), dict) else {}
+        night_obj = r.get("overnight") if isinstance(r.get("overnight"), dict) else {}
+
+        pre_p = _sub_px(pre_obj or r.get("pre_price"))
+        after_p = _sub_px(after_obj or r.get("after_price"))
+        night_p = _sub_px(night_obj or r.get("overnight_price"))
+
+        def _safe_signed(val):
+            try:
+                if val is None or val == "" or val != val:
+                    return None
+                return float(val)
+            except (TypeError, ValueError):
+                return None
 
         px = last_p
         eff_sess, eff_zh = sess_code, sess_zh
+        active_obj = None
         if extended_env:
             if sess_code == "PRE" and pre_p:
-                px = pre_p
+                px, active_obj = pre_p, pre_obj
             elif sess_code == "POST" and after_p:
-                px = after_p
+                px, active_obj = after_p, after_obj
             elif sess_code == "OVERNIGHT" and night_p:
-                px = night_p
+                px, active_obj = night_p, night_obj
             elif sess_code == "CLOSED":
                 if night_p:
-                    px, eff_sess, eff_zh = night_p, "OVERNIGHT", "夜盘"
+                    px, eff_sess, eff_zh, active_obj = night_p, "OVERNIGHT", "夜盘", night_obj
                 elif after_p:
-                    px, eff_sess, eff_zh = after_p, "POST", "盘后"
+                    px, eff_sess, eff_zh, active_obj = after_p, "POST", "盘后", after_obj
         if not px:
             continue
-        chg_pct = round(((px - prev_c) / prev_c) * 100.0, 2) if (prev_c and prev_c > 0) else 0.0
+
+        # For extended/overnight sessions, prefer official change_rate or compute vs last RTH close
+        chg_pct = None
+        if active_obj:
+            cr = _safe_signed(active_obj.get("change_rate"))
+            if cr is not None and cr != 0:
+                chg_pct = round(cr, 2)
+        if chg_pct is None:
+            ref_base = last_p if (eff_sess in ("OVERNIGHT", "POST") and last_p and last_p > 0 and px != last_p) else prev_c
+            chg_pct = round(((px - ref_base) / ref_base) * 100.0, 2) if (ref_base and ref_base > 0) else 0.0
+
+        sess_vol = int(float(active_obj.get("volume") or 0)) if (active_obj and active_obj.get("volume") is not None) else (
+            int(float(r.get("volume") or 0)) if r.get("volume") is not None else None
+        )
         out[sym] = {
             "symbol": sym,
             "price": round(px, 2),
+            "regular_price": round(last_p, 2) if last_p else None,
             "prev_close": round(prev_c, 2) if prev_c else None,
             "chg_pct": chg_pct,
             "session": eff_sess,
             "session_zh": eff_zh,
-            "volume": int(float(r.get("volume") or 0)) if r.get("volume") is not None else None,
+            "session_high": round(_safe_float(active_obj.get("high_price")), 2) if (active_obj and _safe_float(active_obj.get("high_price"))) else None,
+            "session_low": round(_safe_float(active_obj.get("low_price")), 2) if (active_obj and _safe_float(active_obj.get("low_price"))) else None,
+            "overnight_price": round(night_p, 2) if night_p else None,
+            "pre_price": round(pre_p, 2) if pre_p else None,
+            "after_price": round(after_p, 2) if after_p else None,
+            "volume": sess_vol,
             "source": "MOOMOO_LV3",
             "updated_at_myt": now_myt_str,
         }

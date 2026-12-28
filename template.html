@@ -88,9 +88,9 @@
     <!-- Market Risk Gate Banner -->
     <section id="market-banner" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 sm:p-4 space-y-3">
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5" id="market-kpis"></div>
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-[var(--border)] text-xs">
-        <div id="market-zh" class="leading-relaxed text-[var(--foreground)]"></div>
-        <div id="macro-chips" class="flex flex-wrap gap-1.5 shrink-0"></div>
+      <div class="flex flex-col gap-2.5 pt-2.5 border-t border-[var(--border)] text-xs">
+        <div id="market-zh" class="w-full leading-relaxed text-[var(--foreground)]"></div>
+        <div id="macro-chips" class="flex flex-wrap items-center gap-2"></div>
       </div>
       <div id="regime-basket-bar" class="pt-2.5 border-t border-[var(--border)] grid grid-cols-1 lg:grid-cols-12 gap-2.5 text-xs"></div>
     </section>
@@ -715,8 +715,8 @@
         + (m.kell_mkt_zh ? `<div class="mt-1 text-[11px] font-medium text-[var(--muted-foreground)]">${m.kell_mkt_zh}</div>` : "");
 
       document.getElementById("macro-chips").innerHTML = (m.macro_events || []).map(ev => `
-        <span class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]" title="${ev.impact}">
-          📅 ${ev.date}: ${ev.event.slice(0, 26)}${ev.event.length > 26 ? '…' : ''}
+        <span class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]" title="${ev.impact}">
+          📅 ${ev.date}: ${ev.event}
         </span>
       `).join("");
 
@@ -3684,6 +3684,13 @@
       // Tab 3: Full-Session ORB Radar
       ["⚡ 美股日内 ORB 双向突破 + 防洗盘二次入场雷达（今晚进、今晚出）", "⚡ US Intraday ORB Dual-Direction Breakout + Anti-Sweep Re-Entry Radar (Same-Day)"],
       ["美股周末休市 · 24h 可 /check 查股", "US Market Weekend Closed · 24h /check Ready"],
+      ["盘前待命 · 04:00 ET 启动全时段推送", "🌙 US 24h Overnight Active · Pre-Mkt Push Starts 04:00 ET"],
+      ["🌅 盘前 ETH 监控中 (04:00–09:30 ET)", "🌅 Pre-Market ETH Live (04:00–09:30 ET)"],
+      ["⏳ ORB 构建中 (09:30–09:45 ET)", "⏳ Building 15m ORB (09:30–09:45 ET)"],
+      ["🔥 早盘主战场 (09:45–12:00 ET)", "🔥 Morning Prime Session (09:45–12:00 ET)"],
+      ["⚡ 午盘/尾盘全时段监控 (12:00–16:00 ET)", "⚡ Midday / Close Session Live (12:00–16:00 ET)"],
+      ["🌙 盘后 ETH 监控中 (16:00–20:00 ET)", "🌙 After-Hours ETH Live (16:00–20:00 ET)"],
+      ["盘后已结束 · 24h 支持 /check 随时诊股", "🌙 US 24h Overnight Active · 24h /check Ready"],
       ["🔄 刷新 5m ORB", "🔄 Refresh 5m ORB"],
       ["① 盘前 ETH 监控", "① Pre-Mkt ETH"],
       ["PMH/PML + 7周期预警", "PMH/PML + 7-TF Alerts"],

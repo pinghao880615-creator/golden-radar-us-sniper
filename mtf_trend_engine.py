@@ -520,11 +520,13 @@ def _compute_today_orb_and_vwap(bars_5m):
 
     last_hm, last_bar = day_items[-1]
     if "04:00" <= last_hm < "09:30":
-        session_tag = "盘前 ETH"
+        session_tag = "🌅 盘前 PRE"
     elif "09:30" <= last_hm < "16:00":
-        session_tag = "盘中 RTH"
+        session_tag = "⚡ 盘中 RTH"
+    elif "16:00" <= last_hm < "20:00":
+        session_tag = "🌙 盘后 POST"
     else:
-        session_tag = "盘后 ETH"
+        session_tag = "🌙 夜盘 OVERNIGHT"
 
     return {
         "latest_date": latest_date,
@@ -1070,16 +1072,25 @@ def _evaluate_reversal_radars(price, tfs, ctx, avwap=None, champion=None):
 
 def analyze_symbol_mtf(symbol, daily_bias=None):
     """
-    一次性并发拉取 4 个周期源并合成 7 个周期 (5m/15m/30m/1h/4h/1D/1W)，
+    一次性并发拉取 4 个周期源 + 实时报价（含 Moomoo LV3 盘前/盘后/24h夜盘）并合成 7 个周期 (5m/15m/30m/1h/4h/1D/1W)，
     融合 5 大冠军策略模块，输出多周期趋势预测、防买反陷阱警告、反弹/反转温度计与三级精准止损价。
     """
     sym = str(symbol or "").strip().upper()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    has_live_q = market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
         f_5m = ex.submit(fetch_yahoo_bars, sym, "5d", "5m", True)
         f_1h = ex.submit(fetch_yahoo_bars, sym, "60d", "60m", True)
         f_1d = ex.submit(fetch_yahoo_bars, sym, "1y", "1d", False)
         f_1w = ex.submit(fetch_yahoo_bars, sym, "3y", "1wk", False)
+        f_q = ex.submit(market_data_provider.fetch_live_quotes, [sym]) if has_live_q else None
         r_5m, r_1h, r_1d, r_1w = f_5m.result(), f_1h.result(), f_1d.result(), f_1w.result()
+        live_q = None
+        if f_q is not None:
+            try:
+                q_res = f_q.result() or {}
+                live_q = (q_res.get("quotes") or {}).get(sym)
+            except Exception:
+                live_q = None
 
     bars_5m = r_5m["bars"]
     bars_1h = r_1h["bars"]
@@ -1108,6 +1119,30 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
     price = ctx.get("price") or (bars_1d[-1]["c"] if bars_1d else 0.0)
     prev_close = bars_1d[-2]["c"] if len(bars_1d) >= 2 else price
     chg_pct = round((price / prev_close - 1.0) * 100.0, 2) if prev_close > 0 else 0.0
+    session_tag = ctx.get("session_tag", "⚡ 盘中 RTH")
+    last_hm_et = ctx.get("last_hm_et", "")
+    data_source = r_5m.get("source") or r_1d.get("source") or "YAHOO"
+
+    # Overlay live real-time tick (crucial for US 24h Night Market / Pre / Post via Moomoo LV3!)
+    if isinstance(live_q, dict) and (live_q.get("price") or 0) > 0:
+        q_sess = str(live_q.get("session") or "").upper()
+        q_src = str(live_q.get("source") or "")
+        sess_label_map = {
+            "OVERNIGHT": "🌙 夜盘 OVERNIGHT",
+            "PRE": "🌅 盘前 PRE",
+            "RTH": "⚡ 盘中 RTH",
+            "POST": "🌙 盘后 POST",
+            "CLOSED": "休市 CLOSED",
+        }
+        # Always trust Moomoo LV3 live quote (including 24h Overnight) or any active extended/RTH live quote
+        if q_src == "MOOMOO_LV3" or q_sess in ("OVERNIGHT", "PRE", "RTH", "POST"):
+            price = float(live_q["price"])
+            if live_q.get("chg_pct") is not None:
+                chg_pct = float(live_q["chg_pct"])
+            session_tag = sess_label_map.get(q_sess, session_tag)
+            last_hm_et = datetime.datetime.now(tz=ET).strftime("%H:%M")
+            if q_src == "MOOMOO_LV3":
+                data_source = "MOOMOO_OPEND"
 
     # Weighted 5-TF Intraday/Swing forecast (5m, 15m, 30m, 1h, 4h) & All 7-TF forecast
     def weighted_score(weights):
@@ -1179,12 +1214,13 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
     return {
         "symbol": sym,
         "error": None,
-        "data_source": r_5m.get("source") or r_1d.get("source") or "YAHOO",
+        "data_source": data_source,
         "updated_at_myt": datetime.datetime.now(tz=MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
         "price": round(price, 2),
-        "chg_pct": chg_pct,
-        "session_tag": ctx.get("session_tag", "RTH"),
-        "last_hm_et": ctx.get("last_hm_et", ""),
+        "chg_pct": round(chg_pct, 2),
+        "session_tag": session_tag,
+        "last_hm_et": last_hm_et,
+        "live_quote": live_q,
         "vwap": ctx.get("vwap"),
         "orb_high": ctx.get("orb_high"),
         "orb_low": ctx.get("orb_low"),
@@ -1300,10 +1336,23 @@ def format_mtf_telegram(res, pos=None):
     src_badge = "⚡Moomoo LV3" if res.get("data_source") == "MOOMOO_OPEND" else "Yahoo"
     orb_str = f"ORB <code>${res['orb_low']:.2f}-${res['orb_high']:.2f}</code> | " if res.get("orb_high") else ""
     vwap_str = f"VWAP <code>${res['vwap']:.2f}</code>" if res.get("vwap") else ""
+    now_myt_hm = datetime.datetime.now(tz=MYT).strftime("%H:%M MYT")
+
+    lq = res.get("live_quote") or {}
+    ext_line = ""
+    if lq.get("session") == "OVERNIGHT":
+        rng = f"区间 <code>${lq['session_low']:.2f}-${lq['session_high']:.2f}</code> · " if (lq.get("session_low") and lq.get("session_high")) else ""
+        reg = f"常规收盘 <code>${lq['regular_price']:.2f}</code>" if lq.get("regular_price") else ""
+        vol = f" · 夜盘量 {lq['volume']:,}" if lq.get("volume") else ""
+        if rng or reg:
+            ext_line = f"🌙 <b>美股24h夜盘实时:</b> {rng}{reg}{vol}\n"
+    elif lq.get("overnight_price") and lq.get("overnight_price") != px:
+        ext_line = f"🌙 夜盘参考: <code>${lq['overnight_price']:.2f}</code>\n"
 
     return (
         f"🔮 <b>[{sym}] 7周期黄金雷达 × 冠军策略诊断</b> ({src_badge})\n"
-        f"现价 <code>${px:.2f}</code> ({res['chg_pct']:+.2f}%) · {res['session_tag']} {res['last_hm_et']} ET\n"
+        f"现价 <code>${px:.2f}</code> ({res['chg_pct']:+.2f}%) · {res['session_tag']} {res['last_hm_et']} ET ({now_myt_hm})\n"
+        f"{ext_line}"
         f"{orb_str}{vwap_str}\n"
         f"{ob_block}"
         f"━━━━━━━━━━━━━━━\n"

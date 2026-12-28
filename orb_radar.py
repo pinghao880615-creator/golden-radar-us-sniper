@@ -245,14 +245,14 @@ def get_session_status(now_utc=None):
     close_myt = "04:00" if is_dst else "05:00"
     post_end_myt = "08:00" if is_dst else "09:00"
 
-    if wd >= 5:
+    if wd == 5 or (wd == 6 and t < datetime.time(20, 0)) or (wd == 4 and t >= datetime.time(20, 0)):
         phase = "WEEKEND"
         label = "美股周末休市（24h 支持 /check 查股与复盘快照）"
         tone = "muted"
-    elif t < datetime.time(4, 0):
+    elif t < datetime.time(4, 0) or t >= datetime.time(20, 0):
         phase = "OVERNIGHT"
-        label = f"盘前待命期（{pre_myt} MYT / 04:00 ET 开启盘前 ETH 全时段监控，24h 可 /check）"
-        tone = "muted"
+        label = f"🌙 美股 24h 夜盘交易中（Moomoo LV3 实时夜盘报价在线 · 盘前 {pre_myt} MYT / 04:00 ET 接续）"
+        tone = "warning"
     elif t < datetime.time(9, 30):
         phase = "PRE_MARKET"
         label = f"🌅 盘前 ETH 监控中（04:00–09:30 ET · 追踪跳空、PMH/PML 与 7周期共振）"
@@ -269,14 +269,10 @@ def get_session_status(now_utc=None):
         phase = "RTH_AFTERNOON"
         label = f"⚡ 午盘/尾盘全时段监控（12:00–16:00 ET · 至 {close_myt} MYT 收盘，持续追踪 7周期反转与止损）"
         tone = "success"
-    elif t < datetime.time(20, 0):
+    else:
         phase = "AFTER_HOURS"
         label = f"🌙 盘后 ETH 监控中（16:00–20:00 ET · 至 {post_end_myt} MYT，追踪盘后异动与财报波动）"
         tone = "warning"
-    else:
-        phase = "OVERNIGHT"
-        label = f"盘后已结束（24h 支持 /check 随时诊股，下一盘前 {pre_myt} MYT 自动恢复推送）"
-        tone = "muted"
 
     return {
         "et_time": now_et.strftime("%Y-%m-%d %H:%M:%S %Z"),
@@ -1048,6 +1044,39 @@ class TelegramOrbBot:
         raw_args = parts[1:]
         syms = [s for s in (sanitize_ticker(x) for x in raw_args) if s]
 
+        # 24/7 Instant Live Quote (Moomoo LV3 incl. Pre / RTH / Post / 24h Night Market): /p TSLA NVDA
+        if cmd in ("/p", "/price", "/q", "/quote"):
+            if not syms:
+                self._send("⚠️ 请输入代码，例如: <code>/p TSLA</code> 或 <code>/p NVDA AAPL</code>")
+                return
+            if market_data_provider is None or not hasattr(market_data_provider, "fetch_live_quotes"):
+                self._send("⚠️ 行情引擎模块未加载。")
+                return
+            q_res = market_data_provider.fetch_live_quotes(syms[:10])
+            quotes = (q_res or {}).get("quotes") or {}
+            src = (q_res or {}).get("source") or "YAHOO"
+            src_tag = "⚡Moomoo LV3" if src == "MOOMOO_LV3" else "Yahoo"
+            now_myt_hm = datetime.datetime.now(tz=MYT).strftime("%H:%M:%S MYT")
+            lines = [f"💵 <b>实时报价 ({src_tag} · {now_myt_hm})</b>"]
+            for s in syms[:10]:
+                q = quotes.get(s)
+                if not q:
+                    lines.append(f"• <b>{s}</b>: 暂无报价")
+                    continue
+                sess_zh = q.get("session_zh") or q.get("session") or ""
+                extra = []
+                if q.get("session") == "OVERNIGHT":
+                    if q.get("session_low") and q.get("session_high"):
+                        extra.append(f"夜盘区间 ${q['session_low']:.2f}-${q['session_high']:.2f}")
+                    if q.get("regular_price"):
+                        extra.append(f"上日收 ${q['regular_price']:.2f}")
+                elif q.get("overnight_price") and q.get("overnight_price") != q["price"]:
+                    extra.append(f"夜盘 ${q['overnight_price']:.2f}")
+                ext_s = (" · " + " | ".join(extra)) if extra else ""
+                lines.append(f"• <b>{s}</b> <code>${q['price']:.2f}</code> ({q.get('chg_pct', 0):+.2f}%) [{sess_zh}]{ext_s}")
+            self._send("\n".join(lines))
+            return
+
         # 24/7 Instant 7-TF Stock Trend & Stop-Loss Check
         if cmd in ("/check", "/trend", "/c"):
             if not mtf_trend_engine:
@@ -1080,10 +1109,23 @@ class TelegramOrbBot:
                             "平仓移除：<code>/close TSLA</code>"
                         )
                         return
+                    live_map = {}
+                    if market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes"):
+                        try:
+                            live_map = (market_data_provider.fetch_live_quotes(list(positions.keys())) or {}).get("quotes") or {}
+                        except Exception:
+                            live_map = {}
                     lines = ["📌 <b>当前 24h 防反走/止损盯盘持仓：</b>"]
                     for k, v in positions.items():
-                        lines.append(f"• <b>{k}</b> · {v['direction']} @ <code>${v['entry']:.2f}</code> ({v.get('added_at', '')})")
-                    lines.append("\n发 <code>/check 代码</code> 查看实时止损，<code>/close 代码</code> 移除。")
+                        q = live_map.get(k)
+                        px_str = ""
+                        if q and q.get("price"):
+                            px = float(q["price"])
+                            ent = float(v["entry"])
+                            pnl = ((px - ent) / ent * 100.0) if v["direction"] == "LONG" else ((ent - px) / ent * 100.0)
+                            px_str = f" | 现价 <code>${px:.2f}</code> ({pnl:+.2f}% · {q.get('session_zh','')})"
+                        lines.append(f"• <b>{k}</b> · {v['direction']} @ <code>${v['entry']:.2f}</code>{px_str}")
+                    lines.append("\n发 <code>/check 代码</code> 查看实时止损，<code>/p 代码</code> 秒查夜盘/实时价，<code>/close 代码</code> 移除。")
                     self._send("\n".join(lines))
                     return
 
@@ -1168,9 +1210,15 @@ class TelegramOrbBot:
                 ctx = load_golden_radar_context()
                 pm = self.cfg.get("push_mode", "full")
                 pos_cnt = len(self.cfg.get("positions") or {})
+                live_map = {}
+                if market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes"):
+                    try:
+                        live_map = (market_data_provider.fetch_live_quotes(wl[:20]) or {}).get("quotes") or {}
+                    except Exception:
+                        live_map = {}
                 lines = [
                     f"📋 <b>全时段监控列表 ({len(wl)} 只)</b> | 资金: <code>${self.cfg['equity']:,.0f}</code> | 持仓盯盘: <b>{pos_cnt}</b>",
-                    f"📡 推送时段: <code>{'全时段 04:00-20:00 ET (含盘前/盘后)' if pm == 'full' else '常规盘 09:30-16:00 ET'}</code>",
+                    f"📡 推送时段: <code>{'全时段 04:00-20:00 ET (含盘前/盘后/24h夜盘报价)' if pm == 'full' else '常规盘 09:30-16:00 ET'}</code>",
                     f"🚦 大盘门控: <code>{ctx['risk_gate']}</code> | {sess['dst_label']}",
                     f"⏰ 当前阶段: {sess['label']}",
                     "",
@@ -1178,9 +1226,11 @@ class TelegramOrbBot:
                 for s in wl:
                     bias = ctx["picks_map"].get(s)
                     pos = (self.cfg.get("positions") or {}).get(s)
+                    q = live_map.get(s)
+                    q_str = f" <code>${q['price']:.2f}</code> ({q.get('chg_pct', 0):+.2f}%·{q.get('session_zh','')})" if (q and q.get("price")) else ""
                     tag = f" [雷达{bias['direction']}]" if bias else ""
                     ptag = f" [📌持仓{pos['direction']}@${pos['entry']:.2f}]" if pos else ""
-                    lines.append(f"• <b>{s}</b>{tag}{ptag}")
+                    lines.append(f"• <b>{s}</b>{q_str}{tag}{ptag}")
                 self._send("\n".join(lines))
 
             elif cmd == "/mode":
@@ -1275,11 +1325,12 @@ class TelegramOrbBot:
             else:
                 self._send(
                     "🤖 <b>黄金雷达 × 7周期趋势 × ORB 全时段监控指令：</b>\n"
-                    "• <code>/check TSLA</code> - 🔮 24h 秒查 5m–1W 走势预测 + 反弹风险 + 3级止损\n"
+                    "• <code>/p TSLA NVDA</code> - 💵 1秒查 Moomoo LV3 实时价（含盘前/盘中/盘后/24h夜盘）\n"
+                    "• <code>/check TSLA</code> - 🔮 24h 秒查 5m–1W 走势预测 + 夜盘实时价 + 反弹风险 + 3级止损\n"
                     "• <code>/pos SHORT TSLA 395</code> - 📌 登记做空/做多持仓，防反弹/防暴涨实时盯盘\n"
                     "• <code>/pos</code> / <code>/close TSLA</code> - 查看或移出盯盘持仓\n"
                     "• <code>/sync</code> - ⚡ 一键导入今日黄金雷达精选股\n"
-                    "• <code>/list</code> - 查看监控列表、持仓与交易阶段\n"
+                    "• <code>/list</code> - 查看监控列表、实时报价、持仓与交易阶段\n"
                     "• <code>/add NVDA AMD</code> / <code>/del AAPL</code> / <code>/set ...</code> - 管理列表\n"
                     "• <code>/mode full</code> | <code>/mode rth</code> - 切换全时段(04:00-20:00)或仅盘中\n"
                     "• <code>/equity 50000</code> / <code>/risk 1.0</code> / <code>/reset</code>"
