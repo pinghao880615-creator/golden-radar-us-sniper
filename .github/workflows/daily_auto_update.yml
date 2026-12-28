@@ -2,14 +2,20 @@ name: Daily Auto-Update US Stock Golden Radar (Caliber C+)
 
 on:
   schedule:
-    # Mon-Fri 21:30 UTC (05:30 MYT next day - after US market close)
-    - cron: '30 21 * * 1-5'
-    # Mon-Fri 13:30 UTC (21:30 MYT - before US market open)
-    - cron: '30 13 * * 1-5'
+    # Mon-Fri 21:15 UTC (05:15 MYT next day - after US market close)
+    - cron: '15 21 * * 1-5'
+    # Mon-Fri 13:15 UTC (21:15 MYT - before US market open)
+    - cron: '15 13 * * 1-5'
+    # Mon-Fri 15:30 UTC (23:30 MYT - 1h after US open backup in case GitHub drops pre-open cron)
+    - cron: '30 15 * * 1-5'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: daily-auto-update
+  cancel-in-progress: false
 
 jobs:
   scan-and-publish:
@@ -23,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run 10-sector live real-data scanner & rebuild web app
+      - name: Run 11-sector live real-data scanner & rebuild web app
         run: python3 scanner.py
 
       - name: Commit & push updated real-time scan data
@@ -31,5 +37,4 @@ jobs:
           git config user.name "Golden Radar Auto-Bot"
           git config user.email "bot@users.noreply.github.com"
           git add docs/index.html docs/live_scan_min.json docs/picks_ledger.json docs/daily_briefing.md index.html live_scan_min.json picks_ledger.json daily_briefing.md
-          git diff --staged --quiet || git commit -m "chore: auto-update 15-skill CIO US stock scan ($(date -u +'%Y-%m-%d %H:%M UTC'))"
-          git push
+          git diff --staged --quiet || (git commit -m "chore: auto-update 15-skill CIO US stock scan ($(date -u +'%Y-%m-%d %H:%M UTC'))" && git pull --rebase origin main && git push)
