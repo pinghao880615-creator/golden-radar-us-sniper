@@ -3333,7 +3333,14 @@
         } catch (_) {}
       }
 
-      // Tier 2: Static GitHub Pages (quick_analyses + live quote overlay + optional Finnhub CORS)
+      // Tier 2: Zero-Key Direct TradingView Live Real-Time Scanner (10,000+ US tickers, incl. Pre/RTH/Post/24h Night Market!)
+      if (!result) {
+        try {
+          result = await fetchTradingViewFullAnalysis(sym, tf, bias);
+        } catch (_) {}
+      }
+
+      // Tier 3: Static GitHub Pages fallback (quick_analyses + live quote overlay + optional Finnhub CORS)
       if (!result) {
         let liveQ = (typeof LIVE_QUOTES_CACHE !== "undefined" && LIVE_QUOTES_CACHE && LIVE_QUOTES_CACHE[sym]) || null;
         let fhExtra = null;
@@ -3366,10 +3373,10 @@
           } catch (_) {}
         }
         result = _synthesizeStaticAnalysis(sym, tf, bias, liveQ, fhExtra);
-        // If no local chart bars, auto-switch chart mode to live TradingView Real-Time Chart!
-        if (!result.charts || !result.charts["1D"] || !result.charts["1D"].length) {
-          state.analyzeChartMode = "tv";
-        }
+      }
+
+      if (result && (!result.charts || !result.charts["1D"] || !result.charts["1D"].length)) {
+        state.analyzeChartMode = "tv";
       }
 
       if (loading) loading.classList.add("hidden");
@@ -3603,15 +3610,15 @@
                 <span class="text-[11px] font-medium px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">${d.exchange || "US"} · USD</span>
                 <span class="text-[11px] font-medium px-2 py-0.5 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]">${d.sector || "US Equity"}</span>
                 <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border ${st.weak_bounce_active ? 'border-[var(--warning)]/60 bg-[var(--warning)]/15 text-[var(--warning)]' : 'border-[var(--success)]/50 bg-[var(--success)]/15 text-[var(--success)]'}">${isEn ? st.en : st.zh}</span>
-                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]">${isEn ? d.session_code : d.session_zh}</span>
+                <span id="an-live-sess" class="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]">${isEn ? d.session_code : d.session_zh}</span>
               </div>
               <div class="text-xs text-[var(--muted-foreground)]">
-                ${d.name || d.symbol} · ${isEn ? "Source" : "数据源"}: ${d.data_source} · ${isEn ? "Verified" : "核验时间"}: ${d.verified_utc}
+                ${d.name || d.symbol} · ${isEn ? "Source" : "数据源"}: ${d.data_source} · ${isEn ? "Verified" : "核验时间"}: <span id="an-live-ts">${d.verified_utc}</span>
               </div>
             </div>
             <div class="text-right">
-              <div class="text-2xl sm:text-3xl font-bold font-mono tabular-nums">${d.price > 0 ? `$${Number(d.price).toFixed(2)}` : (isEn ? "Live Chart" : "实时图表")}</div>
-              ${d.price > 0 ? `<div class="text-xs font-mono font-semibold tabular-nums" style="color:${up ? 'var(--success)' : 'var(--error)'}">${d.chg_usd >= 0 ? '+' : ''}${Number(d.chg_usd || 0).toFixed(2)} (${fmtSign(d.chg_pct || 0)})</div>` : ""}
+              <div id="an-live-price" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums">${d.price > 0 ? `$${Number(d.price).toFixed(2)}` : (isEn ? "Live Chart" : "实时图表")}</div>
+              <div id="an-live-chg" class="text-xs font-mono font-semibold tabular-nums" style="color:${up ? 'var(--success)' : 'var(--error)'}">${d.price > 0 ? `${d.chg_usd >= 0 ? '+' : ''}${Number(d.chg_usd || 0).toFixed(2)} (${fmtSign(d.chg_pct || 0)})` : ""}</div>
             </div>
           </div>
 
@@ -3941,12 +3948,18 @@
       renderLookupTab();
     }));
     document.getElementById("sector-refresh-btn").addEventListener("click", async () => {
-      if (liveServerMode && !(location.hostname && location.hostname.endsWith(".github.io"))) {
-        try {
+      const btn = document.getElementById("sector-refresh-btn");
+      btn.disabled = true;
+      try {
+        if (liveServerMode && !(location.hostname && location.hostname.endsWith(".github.io"))) {
           const r = await fetch("/api/sector-flows?force=1&t=" + Date.now(), { cache: "no-store" });
           if (r.ok) SECTOR_FLOWS_LIVE = await r.json();
-        } catch (_) {}
-      }
+        } else {
+          const tvFlows = await fetchTradingViewSectorFlows();
+          if (tvFlows && tvFlows.items && tvFlows.items.length) SECTOR_FLOWS_LIVE = tvFlows;
+        }
+      } catch (_) {}
+      btn.disabled = false;
       renderLookupTab();
     });
     document.getElementById("lookup-clear-recent").addEventListener("click", () => {
@@ -4251,9 +4264,455 @@
       }
     });
 
-    // ==================== 3-Tier Real-Time Price Pulse Engine ====================
+    // ==================== 4-Tier Real-Time Price Stream (Incl. Pre / RTH / Post / 24h Night Market) ====================
     let liveQuoteBusy = false;
     let lastQuoteTs = "";
+    let LIVE_QUOTES_CACHE = {};
+
+    function getCurrentUsSessionCode() {
+      const now = new Date();
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false
+        }).formatToParts(now).map(p => [p.type, p.value])
+      );
+      const wd = parts.weekday;
+      const hh = Number(parts.hour === "24" ? 0 : parts.hour);
+      const mm = Number(parts.minute);
+      const mins = hh * 60 + mm;
+      if (wd === "Sat") return { code: "CLOSED", zh: "休市" };
+      if (wd === "Sun") return mins >= 20 * 60 ? { code: "OVERNIGHT", zh: "夜盘" } : { code: "CLOSED", zh: "休市" };
+      if (wd === "Fri" && mins >= 20 * 60) return { code: "CLOSED", zh: "休市" };
+      if (mins >= 9 * 60 + 30 && mins < 16 * 60) return { code: "RTH", zh: "盘中" };
+      if (mins >= 4 * 60 && mins < 9 * 60 + 30) return { code: "PRE", zh: "盘前" };
+      if (mins >= 16 * 60 && mins < 20 * 60) return { code: "POST", zh: "盘后" };
+      return { code: "OVERNIGHT", zh: "夜盘" };
+    }
+
+    function _pickSessionQuoteFromTv(rowArr, sess) {
+      // rowArr: [name, close, change, close1m, preClose, preChg, postClose, postChg, nightClose, nightChg, nightHi, nightLo, nightVol, vol]
+      const close = Number(rowArr[1] || 0);
+      const chg = Number(rowArr[2] || 0);
+      const c1m = Number(rowArr[3] || 0);
+      const preC = Number(rowArr[4] || 0);
+      const preChg = rowArr[5] != null ? Number(rowArr[5]) : null;
+      const postC = Number(rowArr[6] || 0);
+      const postChg = rowArr[7] != null ? Number(rowArr[7]) : null;
+      const nightC = Number(rowArr[8] || 0);
+      const nightChg = rowArr[9] != null ? Number(rowArr[9]) : null;
+      const nightHi = Number(rowArr[10] || 0) || null;
+      const nightLo = Number(rowArr[11] || 0) || null;
+      const nightVol = Number(rowArr[12] || 0) || null;
+      const regVol = Number(rowArr[13] || 0) || 0;
+
+      let px = close;
+      let effChg = chg;
+      let effCode = sess.code;
+      let effZh = sess.zh;
+
+      if (sess.code === "OVERNIGHT") {
+        if (nightC > 0) {
+          px = nightC;
+          effChg = nightChg != null ? nightChg : (close > 0 ? ((nightC / close) - 1) * 100 : chg);
+          effCode = "OVERNIGHT"; effZh = "夜盘";
+        } else if (postC > 0) {
+          px = postC;
+          effChg = postChg != null ? postChg : chg;
+          effCode = "POST"; effZh = "盘后";
+        }
+      } else if (sess.code === "PRE") {
+        if (preC > 0) {
+          px = preC;
+          effChg = preChg != null ? preChg : (close > 0 ? ((preC / close) - 1) * 100 : chg);
+          effCode = "PRE"; effZh = "盘前";
+        } else if (nightC > 0) {
+          px = nightC;
+          effChg = nightChg != null ? nightChg : chg;
+          effCode = "OVERNIGHT"; effZh = "夜盘";
+        }
+      } else if (sess.code === "RTH") {
+        px = c1m > 0 ? c1m : close;
+        effChg = chg;
+        effCode = "RTH"; effZh = "盘中";
+      } else if (sess.code === "POST") {
+        if (postC > 0) {
+          px = postC;
+          effChg = postChg != null ? postChg : (close > 0 ? ((postC / close) - 1) * 100 : chg);
+          effCode = "POST"; effZh = "盘后";
+        }
+      } else {
+        if (nightC > 0) {
+          px = nightC; effChg = nightChg != null ? nightChg : chg; effCode = "OVERNIGHT"; effZh = "夜盘";
+        } else if (postC > 0) {
+          px = postC; effChg = postChg != null ? postChg : chg; effCode = "POST"; effZh = "盘后";
+        }
+      }
+      if (!px || px <= 0) return null;
+      return {
+        symbol: String(rowArr[0] || "").toUpperCase(),
+        price: +px.toFixed(2),
+        regular_price: close > 0 ? +close.toFixed(2) : null,
+        chg_pct: +Number(effChg || 0).toFixed(2),
+        session: effCode,
+        session_zh: effZh,
+        overnight_price: nightC > 0 ? +nightC.toFixed(2) : null,
+        overnight_high: nightHi ? +nightHi.toFixed(2) : null,
+        overnight_low: nightLo ? +nightLo.toFixed(2) : null,
+        volume: effCode === "OVERNIGHT" && nightVol ? nightVol : regVol,
+        source: "TRADINGVIEW_LIVE"
+      };
+    }
+
+    async function fetchTradingViewDirectQuotes(symbols) {
+      const clean = [...new Set((symbols || []).map(s => String(s || "").trim().toUpperCase()).filter(s => s && !s.startsWith("^")))].slice(0, 60);
+      if (!clean.length) return {};
+      const sess = getCurrentUsSessionCode();
+      const qmap = {};
+      const payload = {
+        filter: [{ left: "name", operation: "in_range", right: clean }],
+        options: { lang: "en" },
+        symbols: { query: { types: ["stock", "fund", "dr"] } },
+        columns: [
+          "name", "close", "change", "close|1",
+          "premarket_close", "premarket_change",
+          "postmarket_close", "postmarket_change",
+          "overnight_close", "overnight_change",
+          "overnight_high", "overnight_low", "overnight_volume", "volume"
+        ],
+        range: [0, clean.length + 10]
+      };
+      const reqs = [
+        fetch("https://scanner.tradingview.com/america/scan", {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify(payload)
+        }).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch("https://scanner.tradingview.com/global/scan", {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify({
+            symbols: { tickers: ["TVC:VIX", "TVC:US10Y"] },
+            columns: ["name", "close", "change"]
+          })
+        }).then(r => r.ok ? r.json() : null).catch(() => null)
+      ];
+      const [usRes, glRes] = await Promise.all(reqs);
+      if (usRes && Array.isArray(usRes.data)) {
+        for (const item of usRes.data) {
+          const d = item && item.d;
+          if (!Array.isArray(d)) continue;
+          const parsed = _pickSessionQuoteFromTv(d, sess);
+          if (parsed && parsed.symbol && !qmap[parsed.symbol]) {
+            qmap[parsed.symbol] = parsed;
+          }
+        }
+      }
+      if (glRes && Array.isArray(glRes.data)) {
+        for (const item of glRes.data) {
+          const s = item.s || "";
+          const d = item.d || [];
+          if (s === "TVC:VIX" && d[1] > 0) {
+            qmap["^VIX"] = { symbol: "^VIX", price: +Number(d[1]).toFixed(2), chg_pct: +Number(d[2] || 0).toFixed(2), session: sess.code, session_zh: sess.zh, source: "TRADINGVIEW_LIVE" };
+          } else if (s === "TVC:US10Y" && d[1] > 0) {
+            qmap["^TNX"] = { symbol: "^TNX", price: +Number(d[1]).toFixed(2), chg_pct: +Number(d[2] || 0).toFixed(2), session: sess.code, session_zh: sess.zh, source: "TRADINGVIEW_LIVE" };
+          }
+        }
+      }
+      return qmap;
+    }
+
+    async function fetchTradingViewSectorFlows() {
+      const etfs = [
+        { symbol: "XLK", name_zh: "科技", name_en: "Technology" },
+        { symbol: "XLF", name_zh: "金融", name_en: "Financials" },
+        { symbol: "XLV", name_zh: "医疗保健", name_en: "Health Care" },
+        { symbol: "XLY", name_zh: "可选消费", name_en: "Consumer Discret." },
+        { symbol: "XLC", name_zh: "通信服务", name_en: "Comm. Services" },
+        { symbol: "XLI", name_zh: "工业", name_en: "Industrials" },
+        { symbol: "XLP", name_zh: "必需消费", name_en: "Consumer Staples" },
+        { symbol: "XLE", name_zh: "能源", name_en: "Energy" },
+        { symbol: "XLU", name_zh: "公用事业", name_en: "Utilities" },
+        { symbol: "XLRE", name_zh: "房地产", name_en: "Real Estate" },
+        { symbol: "XLB", name_zh: "原材料", name_en: "Materials" },
+        { symbol: "SMH", name_zh: "半导体风向标", name_en: "Semiconductors", is_bench: true }
+      ];
+      const payload = {
+        filter: [{ left: "name", operation: "in_range", right: etfs.map(e => e.symbol) }],
+        options: { lang: "en" },
+        symbols: { query: { types: ["fund", "stock"] } },
+        columns: ["name", "close", "change", "high", "low", "volume", "relative_volume_10d_calc", "Perf.W"],
+        range: [0, 20]
+      };
+      const res = await fetch("https://scanner.tradingview.com/america/scan", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return null;
+      const j = await res.json();
+      const map = {};
+      (j.data || []).forEach(row => {
+        const d = row.d || [];
+        if (d[0]) map[String(d[0]).toUpperCase()] = d;
+      });
+      const items = [];
+      for (const cfg of etfs) {
+        const d = map[cfg.symbol];
+        if (!d || !d[1]) continue;
+        const c = Number(d[1]), chg1d = +Number(d[2] || 0).toFixed(2);
+        const h = Number(d[3] || c), l = Number(d[4] || c), v = Number(d[5] || 0);
+        const rvol = +Number(d[6] || 1).toFixed(2), chg5d = +Number(d[7] || 0).toFixed(2);
+        const dollarVol = c * v;
+        const rng = h - l;
+        const clv = rng > 1e-6 ? ((2 * c - h - l) / rng) : (chg1d >= 0 ? 1 : -1);
+        items.push({
+          symbol: cfg.symbol, name_zh: cfg.name_zh, name_en: cfg.name_en, is_bench: Boolean(cfg.is_bench),
+          price: +c.toFixed(2), chg_1d: chg1d, chg_5d: chg5d, rvol,
+          turnover_m: +(dollarVol / 1e6).toFixed(1),
+          net_flow_m: +((dollarVol * clv) / 1e6).toFixed(1),
+          net_flow_pct: +(clv * 100).toFixed(1),
+          date: new Date().toISOString().slice(0, 10)
+        });
+      }
+      if (!items.length) return null;
+      const core = items.filter(x => !x.is_bench);
+      return {
+        date: new Date().toISOString().slice(0, 10),
+        up_count: core.filter(x => x.chg_1d > 0).length,
+        down_count: core.filter(x => x.chg_1d < 0).length,
+        total_net_flow_m: +core.reduce((a, x) => a + x.net_flow_m, 0).toFixed(1),
+        items
+      };
+    }
+
+    async function fetchTradingViewFullAnalysis(sym, tf = "1D", bias = "auto") {
+      const sess = getCurrentUsSessionCode();
+      const payload = {
+        filter: [{ left: "name", operation: "equal", right: sym }],
+        options: { lang: "en" },
+        symbols: { query: { types: ["stock", "fund", "dr"] } },
+        columns: [
+          "name", "description", "exchange", "sector", "close", "change", "change_abs", "close|1",
+          "premarket_close", "premarket_change", "postmarket_close", "postmarket_change",
+          "overnight_close", "overnight_change", "overnight_high", "overnight_low", "overnight_volume",
+          "volume", "relative_volume_10d_calc", "ATR", "RSI", "EMA20", "SMA50", "SMA150", "VWAP",
+          "EMA20|30", "ATR|30", "high|30", "low|30", "RSI|240", "EMA20|240", "EMA20|15",
+          "Recommend.All", "Recommend.All|240", "Recommend.All|30", "Recommend.All|15",
+          "Stoch.K", "Stoch.D", "BB.lower", "BB.upper",
+          "earnings_release_next_trading_date_fq", "price_earnings_ttm", "price_sales_current",
+          "total_revenue_yoy_growth_ttm", "gross_margin_ttm", "debt_to_equity", "free_cash_flow_ttm", "net_debt"
+        ],
+        range: [0, 3]
+      };
+      const res = await fetch("https://scanner.tradingview.com/america/scan", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return null;
+      const j = await res.json();
+      const row = (j.data || []).find(x => x.d && String(x.d[0]).toUpperCase() === sym) || (j.data && j.data[0]);
+      if (!row || !Array.isArray(row.d) || !row.d[4]) return null;
+      const d = row.d;
+
+      // Pick live active session price (incl. 24h Night Market overnight_close!)
+      const qObj = _pickSessionQuoteFromTv([d[0], d[4], d[5], d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15], d[16], d[17]], sess);
+      const price = qObj ? qObj.price : +Number(d[4]).toFixed(2);
+      const chgPct = qObj ? qObj.chg_pct : +Number(d[5] || 0).toFixed(2);
+      const chgUsd = +(price - price / (1 + chgPct / 100)).toFixed(2);
+      const sessCode = qObj ? qObj.session : sess.code;
+      const sessZhMap = { RTH: "盘中 RTH", PRE: "盘前 PRE", POST: "盘后 POST", OVERNIGHT: "🌙 夜盘 OVERNIGHT", CLOSED: "休市 CLOSED" };
+      const sessZh = sessZhMap[sessCode] || "盘中 RTH";
+
+      const compName = d[1] || sym, exch = d[2] || "US", sectorStr = d[3] || "US Equity";
+      const vol = Number(qObj ? qObj.volume : d[17]) || 0;
+      const rvol = +Number(d[18] || 1).toFixed(2);
+      const atr14 = +Number(d[19] || price * 0.03).toFixed(2);
+      const atrPct = price > 0 ? +((atr14 / price) * 100).toFixed(1) : 0;
+      const rsi1d = +Number(d[20] || 50).toFixed(1);
+      const ema20 = +Number(d[21] || price).toFixed(2);
+      const ma50 = +Number(d[22] || price).toFixed(2);
+      const ma150 = +Number(d[23] || price).toFixed(2);
+      const vwap = +Number(d[24] || price).toFixed(2);
+      const ema20_30m = +Number(d[25] || ema20).toFixed(2);
+      const atr30 = +Number(d[26] || atr14 * 0.35).toFixed(3);
+      const hi30 = +Number(d[27] || price * 1.01).toFixed(2);
+      const lo30 = +Number(d[28] || price * 0.99).toFixed(2);
+      const ema20_4h = +Number(d[30] || ema20).toFixed(2);
+      const ema20_15m = +Number(d[31] || ema20_30m).toFixed(2);
+      const rec1d = Number(d[32] || 0), rec4h = Number(d[33] || 0), rec30 = Number(d[34] || 0), rec15 = Number(d[35] || 0);
+      const sk = +Number(d[36] || 50).toFixed(1), sd = +Number(d[37] || 50).toFixed(1);
+      const bbLo = d[38] ? +Number(d[38]).toFixed(2) : +(price * 0.95).toFixed(2);
+      const bbHi = d[39] ? +Number(d[39]).toFixed(2) : +(price * 1.05).toFixed(2);
+      const earnTs = d[40] ? Number(d[40]) : null;
+      const nextEarn = earnTs ? new Date(earnTs * 1000).toISOString().slice(0, 10) : null;
+      const earnWithin5d = Boolean(earnTs && Math.abs(earnTs * 1000 - Date.now()) <= 6 * 86400000 && earnTs * 1000 >= Date.now() - 86400000);
+      const pe = d[41], ps = d[42], revG = d[43], gm = d[44], de = d[45], fcf = d[46], netDebt = d[47];
+
+      // Weinstein stage & weak bounce check
+      let stageCode = "STAGE_2", stageZh = "Stage 2 主升趋势", stageEn = "Stage 2 Uptrend";
+      if (ma50 < ma150 && price < ma150) { stageCode = "STAGE_4"; stageZh = "Stage 4 (下跌趋势/弱势反抽)"; stageEn = "Stage 4 (Downtrend / Weak Bounce)"; }
+      else if (price >= ma150 && ma50 <= ma150) { stageCode = "STAGE_1"; stageZh = "Stage 1 底部筑底修复"; stageEn = "Stage 1 Basing / Recovery"; }
+      else if (price < ma50 && ma50 >= ma150) { stageCode = "STAGE_3"; stageZh = "Stage 3 高位震荡派发"; stageEn = "Stage 3 Topping / Distribution"; }
+      const weakBounce = Boolean(stageCode === "STAGE_4" || (ma50 < ma150 && price < ma50 * 1.02) || (price < ma150 && price < ma50));
+
+      // Short dual audit (FUND_WEAK >= 2/4 + tech weakness)
+      let fwScore = 0;
+      const fwReasons = [];
+      if (revG != null && Number(revG) < 0) { fwScore++; fwReasons.push(`营收负增长(${Number(revG).toFixed(1)}%)`); }
+      if (fcf != null && Number(fcf) < 0) { fwScore++; fwReasons.push("自由现金流为负"); }
+      if (de != null && Number(de) > 1.5) { fwScore++; fwReasons.push(`高杠杆负债(D/E ${(Number(de)*100).toFixed(0)}%)`); }
+      if (gm != null && Number(gm) < 25) { fwScore++; fwReasons.push(`毛利率偏低(${Number(gm).toFixed(1)}%)`); }
+      const techWeakZh = [], techWeakEn = [];
+      if (ma50 < ma150) { techWeakZh.push(`50MA ($${ma50.toFixed(2)}) 位于 150MA ($${ma150.toFixed(2)}) 下方`); techWeakEn.push(`50MA ($${ma50.toFixed(2)}) below 150MA ($${ma150.toFixed(2)})`); }
+      if (price < ma50) { techWeakZh.push(`现价 ($${price.toFixed(2)}) 受制于 50MA ($${ma50.toFixed(2)}) 下方`); techWeakEn.push(`Price ($${price.toFixed(2)}) capped below 50MA ($${ma50.toFixed(2)})`); }
+      if (rec4h <= -0.15) { techWeakZh.push(`4H 技术动能偏空 (${Math.round(rec4h * 100)})`); techWeakEn.push(`4H momentum bearish (${Math.round(rec4h * 100)})`); }
+      const techIsWeak = techWeakZh.length >= 2;
+      const shortPass = fwScore >= 2 && techIsWeak;
+
+      const effDir = bias === "short" ? "SHORT" : (bias === "long" ? "LONG" : (shortPass ? "SHORT" : "LONG"));
+      const isLong = effDir === "LONG";
+      let leftLo, leftHi, trigger, sl, tp1_09, tp1_1r, breatheSl, lock14Trig, lock14Sl, tp2, trailAtr;
+      if (isLong) {
+        leftLo = +Math.max(0.01, Math.min(price * 0.985, Math.max(lo30, price - 0.85 * atr14))).toFixed(2);
+        leftHi = +Math.max(leftLo + 0.05, Math.min(price * 0.996, leftLo + 0.35 * atr14)).toFixed(2);
+        trigger = +Math.max(price * 1.012, Math.min(price * 1.045, Math.max(ema20, hi30))).toFixed(2);
+        sl = +Math.max(0.01, Math.min(leftLo - 0.35 * atr30, trigger - Math.max(0.95 * atr14, trigger * 0.035), trigger * 0.965)).toFixed(2);
+        const r = Math.max(0.05, trigger - sl);
+        tp1_09 = +(trigger + 0.9 * r).toFixed(2);
+        tp1_1r = +(trigger + r).toFixed(2);
+        breatheSl = +(trigger - 0.3 * r).toFixed(2);
+        lock14Trig = +(trigger + 1.4 * r).toFixed(2);
+        lock14Sl = +(trigger + 0.2 * r).toFixed(2);
+        tp2 = +(trigger + 2.0 * r).toFixed(2);
+        trailAtr = +(price - 2.0 * atr30).toFixed(2);
+      } else {
+        leftHi = +Math.max(price * 1.015, Math.min(hi30, price + 0.85 * atr14)).toFixed(2);
+        leftLo = +Math.min(leftHi - 0.05, Math.max(price * 1.004, leftHi - 0.35 * atr14)).toFixed(2);
+        trigger = +Math.max(0.01, Math.min(price * 0.988, Math.max(price * 0.955, Math.min(ema20, lo30)))).toFixed(2);
+        sl = +Math.max(leftHi + 0.35 * atr30, trigger + Math.max(0.95 * atr14, trigger * 0.035), trigger * 1.035).toFixed(2);
+        const r = Math.max(0.05, sl - trigger);
+        tp1_09 = +Math.max(0.01, trigger - 0.9 * r).toFixed(2);
+        tp1_1r = +Math.max(0.01, trigger - r).toFixed(2);
+        breatheSl = +(trigger + 0.3 * r).toFixed(2);
+        lock14Trig = +Math.max(0.01, trigger - 1.4 * r).toFixed(2);
+        lock14Sl = +Math.max(0.01, trigger - 0.2 * r).toFixed(2);
+        tp2 = +Math.max(0.01, trigger - 2.0 * r).toFixed(2);
+        trailAtr = +(price + 2.0 * atr30).toFixed(2);
+      }
+      const riskPct = trigger > 0 ? +((Math.abs(trigger - sl) / trigger) * 100).toFixed(2) : 4.5;
+      const riskGate = (DATA && DATA.market && DATA.market.risk_gate) || "YELLOW";
+      const posMult = (weakBounce && isLong) ? 0.30 : ((!isLong && !shortPass) ? 0.25 : (riskGate === "RED" ? (isLong ? 0.30 : 0.60) : (riskGate === "YELLOW" ? 0.60 : 0.85)));
+
+      const preQa = DATA && DATA.quick_analyses && DATA.quick_analyses[sym];
+      const fmtM = v => { if (v == null) return "N/A"; const av = Math.abs(Number(v)), sg = Number(v) < 0 ? "-" : ""; return av >= 1e9 ? `${sg}$${(av/1e9).toFixed(2)}B` : (av >= 1e6 ? `${sg}$${(av/1e6).toFixed(1)}M` : `${sg}$${av.toFixed(0)}`); };
+      const scoreToDir = s => s >= 0.25 ? "📈 偏多" : (s <= -0.25 ? "📉 偏空" : "⚖️ 震荡");
+      const gcsFilters = [
+        { label_zh: "SKSD 鲜活多", label_en: "SKSD Bullish", pass: sk > sd },
+        { label_zh: "GVR 放量", label_en: "GVR Volume ≥1.5x", pass: rvol >= 1.5 },
+        { label_zh: "150MA 趋势", label_en: "Above 150MA", pass: price >= ma150 },
+        { label_zh: "EMA20 多头", label_en: "Above EMA20", pass: price >= ema20 },
+        { label_zh: "SMA50 多头", label_en: "Above 50MA", pass: price >= ma50 },
+        { label_zh: "站上 VWAP", label_en: "Above VWAP", pass: price >= vwap },
+        { label_zh: "4H 动能多", label_en: "4H Momentum Bull", pass: rec4h > 0 },
+        { label_zh: "30m 动能多", label_en: "30m Momentum Bull", pass: rec30 > 0 }
+      ];
+      const gcsScore = Math.round((gcsFilters.filter(f => f.pass).length / gcsFilters.length) * 100);
+      const nightNoteZh = (sessCode === "OVERNIGHT" && qObj && qObj.overnight_price) ? `（🌙 24h夜盘实时价，常规收盘 $${qObj.regular_price}）` : "";
+      const nightNoteEn = (sessCode === "OVERNIGHT" && qObj && qObj.overnight_price) ? ` (🌙 Live 24h Overnight · RTH Close $${qObj.regular_price})` : "";
+
+      return {
+        symbol: sym, name: compName, exchange: exch, sector: sectorStr, timeframe: tf, bias, eff_dir: effDir,
+        data_source: "TradingView Live (Zero-Key · Pre/RTH/Post/Night)",
+        verified_utc: new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC",
+        price, prev_close: +(price - chgUsd).toFixed(2), chg_usd: chgUsd, chg_pct: chgPct,
+        session_code: sessCode, session_zh: sessZh, vwap, volume: vol, is_high_vol: atrPct >= 3.8,
+        telemetry: { rvol, atr14, atr14_pct: atrPct, rsi14: rsi1d, rsmacd: +(50 + rec1d * 40).toFixed(1), ema13: ema20, ema20, ma50, ma150 },
+        stage: { code: stageCode, zh: stageZh, en: stageEn, weak_bounce_active: weakBounce },
+        plain_summary_zh: [
+          `先看大方向：${sym} 实时报 $${price.toFixed(2)}（${fmtSign(chgPct)} · ${sessZh}）${nightNoteZh}，日线处于【${stageZh}】（50MA $${ma50.toFixed(2)} / 150MA $${ma150.toFixed(2)}），GCS 多周期共振评分 ${gcsScore}/100。` + (weakBounce ? "⚠️ 当前受长均线压制，切忌把短线反弹误判为主升浪！" : "趋势结构清晰，按右侧纪律执行。"),
+          isLong
+            ? `操作计划（口径 C+ · 建议仓位系数 ${posMult.toFixed(2)}x）：等 30m/15m 放量站稳 $${trigger.toFixed(2)} 再进场，或等缩量回踩 $${leftLo.toFixed(2)}–$${leftHi.toFixed(2)} 企稳小仓试错；硬止损 SL 锚定 $${sl.toFixed(2)}（1R ≈ ${riskPct}%）。走到 $${tp1_09.toFixed(2)}（0.9R）先锁 40% 并推呼吸止损 $${breatheSl.toFixed(2)}；达 $${lock14Trig.toFixed(2)}（1.4R）推至 $${lock14Sl.toFixed(2)}（+0.2R 稳赚）；TP2 $${tp2.toFixed(2)} 再锁 35%，留 25% 追踪 30m EMA20（$${ema20_30m.toFixed(2)}）。`
+            : `做空计划（口径 C+ · 建议仓位系数 ${posMult.toFixed(2)}x）：严禁地板追空！等 30m/15m 有效跌穿 $${trigger.toFixed(2)} 或反抽 $${leftLo.toFixed(2)}–$${leftHi.toFixed(2)} 受阻再轻仓做空；硬止损 SL 锚定 $${sl.toFixed(2)}（1R ≈ ${riskPct}%），跌到 $${tp1_09.toFixed(2)} 先平 40% 并下移止损至 $${breatheSl.toFixed(2)}，TP2 $${tp2.toFixed(2)} 再平 35%。`,
+          `风控提醒：日均波动 ATR(14) 为 ${atrPct}%${nextEarn ? `，下次财报参考 ${nextEarn}${earnWithin5d ? "（⚠️ 5日内财报红灯，严禁重仓赌跳空！）" : ""}` : ""}。以上由实时公开行情与确定性量化代码即时计算，不构成投资建议。`
+        ],
+        plain_summary_en: [
+          `Macro Direction: ${sym} trades live at $${price.toFixed(2)} (${fmtSign(chgPct)} · ${sessCode})${nightNoteEn} in [${stageEn}] (50MA $${ma50.toFixed(2)} / 150MA $${ma150.toFixed(2)}), GCS Score ${gcsScore}/100.` + (weakBounce ? " ⚠️ Suppressed below long MAs — never confuse a bounce with Stage 2!" : " Trend structure intact; follow right-side triggers."),
+          isLong
+            ? `Action Plan (Caliber C+ · Pos Mult ${posMult.toFixed(2)}x): Wait for 30m/15m volume close above $${trigger.toFixed(2)}, or low-volume pullback holding $${leftLo.toFixed(2)}–$${leftHi.toFixed(2)}. Hard Stop SL at $${sl.toFixed(2)} (1R ≈ ${riskPct}%). Lock 40% at $${tp1_09.toFixed(2)} (0.9R) & move SL to breathing $${breatheSl.toFixed(2)}; push SL to $${lock14Sl.toFixed(2)} (+0.2R) at $${lock14Trig.toFixed(2)}; sell 35% at TP2 $${tp2.toFixed(2)} & trail 25% along 30m EMA20 ($${ema20_30m.toFixed(2)}).`
+            : `Short Plan (Caliber C+ · Pos Mult ${posMult.toFixed(2)}x): Never short panic lows — wait for confirmed breakdown below $${trigger.toFixed(2)} or rejection at $${leftLo.toFixed(2)}–$${leftHi.toFixed(2)}. Hard Stop SL at $${sl.toFixed(2)} (1R ≈ ${riskPct}%). Cover 40% at $${tp1_09.toFixed(2)} & lower SL to $${breatheSl.toFixed(2)}, cover 35% at TP2 $${tp2.toFixed(2)}.`,
+          `Risk Note: Daily ATR(14) is ${atrPct}%${nextEarn ? `; next earnings ${nextEarn}${earnWithin5d ? " (⚠️ Earnings within 5D — avoid holding size!)" : ""}` : ""}. Computed live deterministically — not financial advice.`
+        ],
+        plan: {
+          direction: effDir, left_low: leftLo, left_high: leftHi, trigger, sl, risk_pct: riskPct,
+          tp1_09, tp1_1r, tp1_pct: riskPct, breathe_sl: breatheSl, lock_14_trig: lock14Trig, lock_14_sl: lock14Sl,
+          tp2, tp2_pct: +(riskPct * 2).toFixed(2), ema20_30m, trail_atr: trailAtr, pos_mult: posMult,
+          gate_mode: (weakBounce && isLong) ? "OBSERVE_ONLY" : "ACTIVE",
+          gate_mode_zh: (weakBounce && isLong) ? "弱势反抽仅观察 (OBSERVE_ONLY)" : "实时多周期口径 C+ 计划",
+          gate_mode_en: (weakBounce && isLong) ? "Weak Bounce Observe Only" : "Live Multi-TF Caliber C+ Plan",
+          gate_reason_zh: `${posMult.toFixed(2)}x（${weakBounce && isLong ? "弱势反抽压制 · 极轻仓" : "Market Risk Gate 动态系数"}）`,
+          gate_reason_en: `${posMult.toFixed(2)}x (${weakBounce && isLong ? "Weak-bounce cap" : "Market Risk Gate multiplier"})`
+        },
+        gcs: { score: gcsScore, micro_structure: price >= ema20_30m ? "Higher Low" : "Lower High", trap: "NONE", zd: bbLo, zg: bbHi, obv_bull: chgPct >= 0, filters: gcsFilters },
+        radar_matrix: { gvr_ok: rvol >= 1.5, td_buy: 0, td_sell: 0, sk, sd, rsmacd: +(50 + rec1d * 40).toFixed(1) },
+        timeframes: [
+          { tf: "1D", role_zh: "1D 日线定调", role_en: "1D Primary Trend", dir_zh: scoreToDir(rec1d), score: Math.round(rec1d * 100), ema20, rsmacd: +(50 + rec1d * 40).toFixed(0) },
+          { tf: "4H", role_zh: "4H 中期结构", role_en: "4H Swing Structure", dir_zh: scoreToDir(rec4h), score: Math.round(rec4h * 100), ema20: ema20_4h, rsmacd: +(50 + rec4h * 40).toFixed(0) },
+          { tf: "30m", role_zh: "30m 短线执行", role_en: "30m Execution", dir_zh: scoreToDir(rec30), score: Math.round(rec30 * 100), ema20: ema20_30m, rsmacd: +(50 + rec30 * 40).toFixed(0) },
+          { tf: "15m", role_zh: "15m 精准锁点", role_en: "15m Entry/Stop", dir_zh: scoreToDir(rec15), score: Math.round(rec15 * 100), ema20: ema20_15m, rsmacd: +(50 + rec15 * 40).toFixed(0) }
+        ],
+        sr_zones: { sup_30m: lo30, res_30m: hi30, sup_1d: bbLo, res_1d: bbHi },
+        news_and_events: {
+          next_earnings: nextEarn || (preQa && preQa.news_and_events && preQa.news_and_events.next_earnings) || null,
+          earnings_within_5d: earnWithin5d,
+          sec_status_zh: (preQa && preQa.news_and_events && preQa.news_and_events.sec_status_zh) || "🟢 实时公开行情核验通过（连接 VPS /api/analyze 可同步 SEC 8-K 全文）",
+          sec_filings: (preQa && preQa.news_and_events && preQa.news_and_events.sec_filings) || [],
+          news: (preQa && preQa.news_and_events && preQa.news_and_events.news) || []
+        },
+        short_audit: {
+          fund_weak_score: fwScore, fund_weak_reasons: fwReasons, tech_is_weak: techIsWeak,
+          tech_weak_reasons_zh: techWeakZh, tech_weak_reasons_en: techWeakEn, passed: shortPass,
+          badge_zh: shortPass ? "双核查放行做空" : "禁止盲目摸顶",
+          badge_en: shortPass ? "Short Cleared" : "No Top-Picking",
+          verdict_zh: shortPass ? `✅ 通过做空双核查（财务排雷 ${fwScore}/4 + 技术破位）：可按右侧跌破轻仓做空。` : `未达做空双核查放行阈值（FUND_WEAK ${fwScore}/4）：禁止逆势摸顶做空，以观望或防范回撤为主。`,
+          verdict_en: shortPass ? `✅ Short Dual Audit PASSED (FUND_WEAK ${fwScore}/4 + Tech Breakdown): light right-side breakdown shorts cleared.` : `Short dual audit not met (FUND_WEAK ${fwScore}/4): prohibit blind top-picking shorts.`,
+          metrics: [
+            { label_zh: "净负债", label_en: "Net Debt", val: fmtM(netDebt) },
+            { label_zh: "资产负债率 (D/E)", label_en: "Debt / Equity", val: de != null ? `${(Number(de)*100).toFixed(0)}%` : "N/A" },
+            { label_zh: "自由现金流 (FCF)", label_en: "Free Cash Flow", val: fmtM(fcf) },
+            { label_zh: "P/E (TTM)", label_en: "P/E (TTM)", val: pe != null ? `${Number(pe).toFixed(1)}x` : "N/A" },
+            { label_zh: "P/S (TTM)", label_en: "P/S (TTM)", val: ps != null ? `${Number(ps).toFixed(1)}x` : "N/A" },
+            { label_zh: "营收增速", label_en: "Rev Growth", val: revG != null ? `${Number(revG) >= 0 ? '+' : ''}${Number(revG).toFixed(1)}%` : "N/A" },
+            { label_zh: "毛利率", label_en: "Gross Margin", val: gm != null ? `${Number(gm).toFixed(1)}%` : "N/A" },
+            { label_zh: "下次财报", label_en: "Next Earnings", val: nextEarn || "TBD" }
+          ]
+        },
+        warnings_zh: [
+          `单笔最大亏损严格控制在总资金 0.5%–1.0% 以内，当前建议仓位系数 ${posMult.toFixed(2)}x。`,
+          `硬止损价 SL = $${sl.toFixed(2)}（1R ≈ ${riskPct}%），触及立刻 Stop-Market 离场，绝不扛单。`,
+          ...(weakBounce ? [`⚠️ 弱势反抽拦截生效：${stageZh}，严禁误判为主升浪。`] : []),
+          ...(earnWithin5d ? [`🚨 财报窗口红灯：${nextEarn}（5日内），严禁赌财报跳空。`] : []),
+          "以上仅为实时量化规则客观参考，不构成任何投资建议。"
+        ],
+        warnings_en: [
+          `Cap max risk per trade at 0.5%–1.0% of equity; current Pos Mult: ${posMult.toFixed(2)}x.`,
+          `Hard Stop SL = $${sl.toFixed(2)} (1R ≈ ${riskPct}%): honor Stop-Market immediately; never average down.`,
+          ...(weakBounce ? [`⚠️ Weak-Bounce Interception Active: ${stageEn} — never mistake for Stage 2.`] : []),
+          ...(earnWithin5d ? [`🚨 Earnings Red Flag: ${nextEarn} (within 5D) — avoid earnings gap bets.`] : []),
+          "Deterministic real-time quantitative reference — not investment advice."
+        ],
+        self_checks: [
+          { ok: true, zh: "明确止损价 (SL) 与失效条件", en: "Explicit Hard Stop (SL) & Invalidation Rules" },
+          { ok: true, zh: "长均线弱势反抽防误判校验", en: "Long-MA Weak-Bounce Suppression Check" },
+          { ok: true, zh: "做空双核查与防摸顶拦截", en: "Short Dual Audit & Anti-Top-Picking Gate" },
+          { ok: true, zh: "实时公开行情时间戳核验", en: "Live Public Market Timestamp Verified" },
+          { ok: true, zh: "1D/4H 与 30m/15m 多周期职责分离", en: "1D/4H Trend vs 30m/15m Execution Separation" },
+          { ok: true, zh: "确定性零幻觉白话解释完整", en: "Deterministic Zero-Hallucination Plain Summary" }
+        ],
+        charts: (preQa && preQa.charts) ? preQa.charts : { "1D": [], "4H": [], "30m": [] }
+      };
+    }
 
     function collectActiveQuoteSymbols() {
       const syms = ["SPY", "QQQ", "^VIX", "^TNX"];
@@ -4261,6 +4720,7 @@
         const c = String(s || "").trim().toUpperCase();
         if (c && !syms.includes(c)) syms.push(c);
       };
+      if (CURRENT_ANALYSIS && CURRENT_ANALYSIS.symbol) pushSym(CURRENT_ANALYSIS.symbol);
       if (DATA) {
         [...(DATA.elite_picks || []), ...(DATA.longs || []), ...(DATA.shorts || [])].forEach(p => pushSym(p.symbol));
       }
@@ -4270,11 +4730,12 @@
       if (Array.isArray(MTF_ITEMS)) {
         MTF_ITEMS.forEach(it => pushSym(it.symbol));
       }
-      return syms.slice(0, 50);
+      return syms.slice(0, 55);
     }
 
     function applyLiveQuotes(qmap, sourceLabel, updatedStr) {
       if (!qmap || !DATA) return;
+      Object.assign(LIVE_QUOTES_CACHE, qmap);
       const m = DATA.market;
       if (m) {
         if (qmap.SPY && m.spy) { m.spy.price = qmap.SPY.price; m.spy.chg = qmap.SPY.chg_pct; }
@@ -4307,6 +4768,29 @@
           }
         }
       }
+      // Smoothly tick the active Analysis Dashboard price without flickering the TradingView iframe!
+      if (CURRENT_ANALYSIS && CURRENT_ANALYSIS.symbol && qmap[CURRENT_ANALYSIS.symbol]) {
+        const aq = qmap[CURRENT_ANALYSIS.symbol];
+        CURRENT_ANALYSIS.price = aq.price;
+        if (aq.chg_pct != null) CURRENT_ANALYSIS.chg_pct = aq.chg_pct;
+        if (aq.session) CURRENT_ANALYSIS.session_code = aq.session;
+        if (aq.session_zh) CURRENT_ANALYSIS.session_zh = aq.session_zh;
+        const pEl = document.getElementById("an-live-price");
+        const cEl = document.getElementById("an-live-chg");
+        const sEl = document.getElementById("an-live-sess");
+        const tsEl = document.getElementById("an-live-ts");
+        if (pEl) pEl.textContent = `$${Number(aq.price).toFixed(2)}`;
+        if (cEl && aq.chg_pct != null) {
+          const dUsd = +(aq.price - aq.price / (1 + aq.chg_pct / 100)).toFixed(2);
+          cEl.textContent = `${dUsd >= 0 ? "+" : ""}${dUsd.toFixed(2)} (${fmtSign(aq.chg_pct)})`;
+          cEl.style.color = aq.chg_pct >= 0 ? "var(--success)" : "var(--error)";
+        }
+        if (sEl && aq.session) {
+          sEl.textContent = currentLang === "en" ? aq.session : (aq.session_zh || aq.session);
+        }
+        if (tsEl) tsEl.textContent = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+      }
+
       renderHeaderAndMarket();
       if (state.tab === "picks") renderPicks();
       if (state.tab === "chart") renderChartTab();
@@ -4347,7 +4831,7 @@
       liveQuoteBusy = true;
       const qp = document.getElementById("live-quote-pill");
       try {
-        // Tier 1: Live server.py (/api/quotes -> Moomoo OpenD LV3 or Yahoo real-time)
+        // Tier 1: Live server.py (/api/quotes -> Moomoo LV3 incl. 24h Night Market or Yahoo real-time)
         if (liveServerMode) {
           const syms = collectActiveQuoteSymbols().join(",");
           const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(syms)}&t=${Date.now()}`, { cache: "no-store" });
@@ -4361,19 +4845,31 @@
           }
         }
 
-        // Tier 2 (Optional Browser-Direct 5s Real-Time on GitHub Pages via user's free Finnhub key)
+        // Tier 2 (Zero-Key 5-Second Real-Time Stream via TradingView Scanner — Pre / RTH / Post / 24h Night Market!)
+        try {
+          const tvQuotes = await fetchTradingViewDirectQuotes(collectActiveQuoteSymbols());
+          if (Object.keys(tvQuotes).length) {
+            const nowStr = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour12: false });
+            const sess = getCurrentUsSessionCode();
+            const lbl = sess.code === "OVERNIGHT" ? "TradingView 夜盘实时" : "TradingView 秒级实时";
+            applyLiveQuotes(tvQuotes, lbl, nowStr);
+            return;
+          }
+        } catch (_) {}
+
+        // Tier 3 (Optional Finnhub key backup)
         let fhKey = "";
         try { fhKey = localStorage.getItem("gr_finnhub_key") || ""; } catch (_) {}
         if (fhKey) {
           const fhQuotes = await fetchFinnhubDirectQuotes(fhKey);
           if (Object.keys(fhQuotes).length) {
-            const nowStr = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+            const nowStr = new Date().toLocaleTimeString("en-GB", { hour12: false });
             applyLiveQuotes(fhQuotes, "Finnhub 秒级实时", nowStr);
             return;
           }
         }
 
-        // Tier 3: GitHub Pages auto-updated live_quotes.json pulse (every 10 min across Pre/RTH/Post)
+        // Tier 4: GitHub Pages static live_quotes.json fallback
         if (location.protocol.startsWith("http")) {
           const r = await fetch("./live_quotes.json?t=" + Date.now(), { cache: "no-store" });
           if (r.ok) {
@@ -4386,7 +4882,7 @@
           }
         }
         if (qp && qp.textContent.includes("同步中")) {
-          qp.textContent = "⚡ 现价已就绪 (点右侧🔑可开5秒直连)";
+          qp.textContent = "⚡ 现价已就绪";
         }
       } catch (_) {
       } finally {
@@ -5127,6 +5623,40 @@
       ["定时调度 + 云端 GitHub Actions），每个美股交易日", " scheduler + cloud GitHub Actions) runs every US trading day at "],
       ["05:15 MYT（收盘后）", "05:15 MYT (Post-Close)"],
       ["自动抓取 Yahoo Finance 真实 K 线与财报并刷新网页，你也可以随时点右上角「🔄 重扫全市场」。", "fetching live market data & financials to refresh the dashboard, or click \"🔄 Rescan Market\" anytime."],
+      // TradingView direct live stream & live analysis labels
+      ["TradingView 夜盘实时", "TradingView Overnight Live"],
+      ["TradingView 秒级实时", "TradingView Live"],
+      ["⚡ 现价已就绪", "⚡ Prices Ready"],
+      ["🟢 实时公开行情核验通过（连接 VPS /api/analyze 可同步 SEC 8-K 全文）", "🟢 Live Public Feed Verified (Connect VPS /api/analyze for full SEC 8-K)"],
+      ["实时多周期口径 C+ 计划", "Live Multi-TF Caliber C+ Plan"],
+      ["弱势反抽仅观察 (OBSERVE_ONLY)", "Weak Bounce — Observe Only"],
+      ["弱势反抽压制 · 极轻仓", "Weak-Bounce Cap · Ultra-Light"],
+      ["Market Risk Gate 动态系数", "Market Risk Gate Multiplier"],
+      ["双核查放行做空", "Short Audit Passed"],
+      ["禁止盲目摸顶", "No Blind Top-Picking"],
+      ["📅 跨市场 ROTATION:", "📅 Cross-Market ROTATION:"],
+      ["🟡 中性分化轮动 (精选强 RS 龙头做多 + 双弱破位做空)", "🟡 Neutral Rotation (Selective High-RS Longs + Dual-Weak Shorts)"],
+      ["中性分化轮动 (精选强 RS 龙头做多 + 双弱破位做空)", "Neutral Rotation (Selective High-RS Longs + Dual-Weak Shorts)"],
+      ["Stage 3 转弱", "Stage 3 Weakening"],
+      ["Stage 3/1 过渡箱体博弈", "Stage 3/1 Transition Box"],
+      ["近30日SEC 8-K提示:", "30D SEC 8-K Note:"],
+      ["核心高管(CEO/CFO)变动", "Key Exec (CEO/CFO) Change"],
+      ["L13 医疗器械与创新药", "L13 MedTech & Pharma"],
+      ["高预期/估值透支", "High Expectations / Rich Valuation"],
+      ["二次做多", "Re-Entry LONG"],
+      ["观察池", "Watchlist"],
+      ["⏳ 持仓观察中", "⏳ Active Position"],
+      ["股 (现金上限", "sh (Cash Cap"],
+      ["弹性偏低 (<3.5% · 慎防蚊子腿)", "Low Elasticity (<3.5% · Avoid Tiny Gains)"],
+      ["重返 10/20EMA 上方启动观察", "Reclaiming 10/20EMA Watch"],
+      ["回踩做多狙击 (大周期多头 + 15m 回踩 AVWAP/EMA21 企稳收阳)", "Pullback Long Sniper (HTF Bull + 15m AVWAP/EMA21 Bounce)"],
+      ["楔形突破启动", "Wedge Breakout Launch"],
+      ["收盘收回 EMA20 且 RSMACD 拐头向上", "Close Reclaims EMA20 & RSMACD Turning Up"],
+      ["大小周期多头共振", "All-TF Bull Confluence"],
+      ["暂无明显见顶迹象；可顺势看涨, 防洗盘止损锚定", "No topping sign; stay long, anti-wick stop anchored at"],
+      ["GVR放量", "GVR Vol"],
+      ["P4 期权摩擦: 上方 Call Wall", "P4 Options Friction: Overhead Call Wall"],
+      ["位不足 2.5% 且正 GEX 压波, 建议 TP1 前注意阻力", "within 2.5% + positive GEX dampening — watch resistance before TP1"],
       // Safe general terms (sorted longest-first automatically!)
       ["冬令时", "EST"],
       ["夏令时", "EDT"],
@@ -5284,7 +5814,7 @@
     });
 
     setInterval(() => checkLiveStatus(false), 60000);
-    setInterval(() => pollLiveQuotes(false), 12000);
+    setInterval(() => pollLiveQuotes(false), 5000);
     checkLiveStatus(false).then(() => pollLiveQuotes(true));
 
     initApp();

@@ -531,7 +531,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "font-src 'self' https://fonts.gstatic.com data:; "
             "img-src 'self' data: https:; "
             "frame-src https://www.tradingview-widget.com https://s3.tradingview.com; "
-            "connect-src 'self' https://finnhub.io; "
+            "connect-src 'self' https://finnhub.io https://scanner.tradingview.com; "
             "object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
         )
 
