@@ -39,6 +39,11 @@ try:
 except ImportError:
     market_data_provider = None
 
+try:
+    import ticker_analyzer
+except ImportError:
+    ticker_analyzer = None
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "live_scan_min.json")
 HTML_FILE = os.path.join(BASE_DIR, "index.html")
@@ -521,10 +526,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; "
+            "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://www.gstatic.com; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
-            "img-src 'self' data:; "
+            "img-src 'self' data: https:; "
+            "frame-src https://www.tradingview-widget.com https://s3.tradingview.com; "
             "connect-src 'self' https://finnhub.io; "
             "object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
         )
@@ -585,7 +591,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        heavy = path in ("/api/mtf", "/api/orb")
+        heavy = path in ("/api/mtf", "/api/orb", "/api/analyze")
         if not self._enforce_rate_limit(heavy=heavy):
             return
 
@@ -749,6 +755,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as e:
                 print(f"[API /api/mtf] Error: {e}")
                 self._send_json({"error": "Failed to analyze symbol"}, 500)
+        elif path == "/api/analyze":
+            if not ticker_analyzer:
+                self._send_json({"error": "ticker_analyzer module missing"}, 501)
+                return
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            sym_param = (qs.get("symbol") or [""])[0].strip().upper()
+            tf_param = (qs.get("timeframe") or ["1D"])[0].strip().upper()
+            bias_param = (qs.get("bias") or ["auto"])[0].strip().lower()
+            sym_clean = orb_radar.sanitize_ticker(sym_param) if orb_radar else sym_param
+            if not sym_clean:
+                self._send_json({"error": "无效的股票代码 / Invalid ticker symbol"}, 400)
+                return
+            ctx = orb_radar.load_golden_radar_context() if orb_radar else {"risk_gate": "YELLOW"}
+            try:
+                res = ticker_analyzer.analyze_ticker_full(
+                    sym_clean,
+                    timeframe=tf_param,
+                    bias=bias_param,
+                    risk_gate=ctx.get("risk_gate", "YELLOW"),
+                )
+                self._send_json(res, 200 if not res.get("error") else 404)
+            except Exception as e:
+                print(f"[API /api/analyze] Error: {e}")
+                self._send_json({"error": "Failed to analyze ticker"}, 500)
+        elif path == "/api/sector-flows":
+            if not ticker_analyzer:
+                self._send_json({"error": "ticker_analyzer module missing"}, 501)
+                return
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+            try:
+                self._send_json(ticker_analyzer.fetch_sector_etf_flows(force=force))
+            except Exception as e:
+                print(f"[API /api/sector-flows] Error: {e}")
+                self._send_json({"error": "Failed to fetch sector flows"}, 500)
         elif path == "/api/positions":
             if not self._require_admin_auth():
                 return

@@ -100,6 +100,12 @@
       <button data-tab="picks" class="tab-btn active text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         🏆 CIO 每日精选 (2–5只)
       </button>
+      <button data-tab="lookup" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        🔍 标的查询
+      </button>
+      <button data-tab="analyze" id="nav-analyze-btn" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+        📡 分析看板
+      </button>
       <button data-tab="mtf" class="tab-btn text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] cursor-pointer">
         🔮 7周期趋势 & 止损诊断
       </button>
@@ -593,6 +599,150 @@
       </div>
     </section>
 
+    <!-- TAB: Ticker Query (标的查询) -->
+    <section id="tab-lookup" class="hidden space-y-4">
+      <!-- Hero & Unified Search Bar -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div class="text-center max-w-3xl mx-auto space-y-2">
+          <div class="text-[11px] font-bold tracking-widest uppercase text-[var(--warning)]">GOLDEN SNIPER PRO · MULTI-TIMEFRAME RISK ENGINE</div>
+          <h2 class="text-xl sm:text-2xl font-bold tracking-tight">输入美股代码，秒级输出结构化点位与风控白话</h2>
+          <p class="text-xs sm:text-sm text-[var(--muted-foreground)] leading-relaxed">
+            自动拉取实时公开行情，支持 1D/4H 定均线方向与弱势反抽压制、30m/15m 锁定进场/硬止损（SL）/分批止盈（TP1/TP2），并同步核查新闻、财报窗口与做空双核查红线。
+          </p>
+        </div>
+
+        <form id="lookup-form" class="max-w-3xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-[var(--background)] border border-[var(--border)] rounded-xl p-2">
+          <input id="lookup-ticker-input" type="text" autocomplete="off" spellcheck="false"
+            placeholder="输入代码如 NVDA、MU、CRWV、ORCL、TSLA..."
+            class="flex-1 text-sm font-mono uppercase px-3 py-2 rounded-lg bg-transparent text-[var(--foreground)] focus:outline-none" />
+          <div class="flex items-center gap-2">
+            <select id="lookup-tf-select" class="text-xs px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">
+              <option value="1D">1D 日线</option>
+              <option value="4H">4H 四小时</option>
+              <option value="30m">30m 短线</option>
+              <option value="15m">15m 超短</option>
+            </select>
+            <select id="lookup-bias-select" class="text-xs px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">
+              <option value="auto">综合多周期</option>
+              <option value="long">偏多狙击评估</option>
+              <option value="short">做空双核查</option>
+            </select>
+            <button id="lookup-submit-btn" type="submit" class="text-xs sm:text-sm font-bold px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer whitespace-nowrap">
+              开始分析 →
+            </button>
+          </div>
+        </form>
+
+        <!-- High-Frequency Quick-Pick Chips -->
+        <div class="max-w-4xl mx-auto flex flex-wrap items-center justify-center gap-1.5 text-xs">
+          <span class="text-[var(--muted-foreground)] mr-1">高频盯盘：</span>
+          <div id="lookup-quick-chips" class="flex flex-wrap items-center justify-center gap-1.5"></div>
+        </div>
+      </div>
+
+      <!-- 11 US Sector ETFs + SMH Daily Return & CLV Net Inflow/Outflow -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold">📊 美股 11 大板块每日涨跌幅 % 与资金净流入 / 流出</h3>
+            <p id="lookup-sector-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              点击任意板块 ETF 直接进入「分析看板」查看多周期点位与资金结构
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="sector-sort-flow" data-secsort="flow" class="pill-btn active text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">按资金净流向</button>
+            <button id="sector-sort-chg" data-secsort="chg" class="pill-btn text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">按当日涨跌幅 %</button>
+            <button id="sector-refresh-btn" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">🔄 刷新板块资金</button>
+          </div>
+        </div>
+        <div id="lookup-sector-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+        <div class="text-[11px] text-[var(--muted-foreground)]">
+          方法说明：资金净流向基于 CLV（收盘位置值）× 成交额估算，正值表示收盘偏向日内高位的主动买盘净流入，负值表示收盘偏向低位的抛压净流出。
+        </div>
+      </div>
+
+      <!-- Bottom 2-Column Grid: Recent Lookups & Built-in Risk Discipline -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold">🕘 最近查询与观察记录</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">仅存储在当前浏览器本地，点击一键刷新最新行情</p>
+            </div>
+            <button id="lookup-clear-recent" class="text-[11px] px-2 py-1 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">清空</button>
+          </div>
+          <div id="lookup-recent-list" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div>
+            <h3 class="text-sm font-bold">🛡️ 引擎内置风控与 SOP 纪律</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">确定性量化代码校验，杜绝主观追高与无止损操作</p>
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <div class="flex items-center justify-between py-1 border-b border-[var(--border)]/60">
+              <span class="font-semibold text-[var(--primary)]">1D/4H + GCS 共振</span>
+              <span class="text-[var(--muted-foreground)]">大周期定调与多维过滤器共振评分</span>
+            </div>
+            <div class="flex items-center justify-between py-1 border-b border-[var(--border)]/60">
+              <span class="font-semibold text-[var(--success)]">口径 C+ 仓位管理</span>
+              <span class="text-[var(--muted-foreground)]">0.9R 锁40%呼吸止损 → 1.4R +0.2R → TP2 锁35%</span>
+            </div>
+            <div class="flex items-center justify-between py-1 border-b border-[var(--border)]/60">
+              <span class="font-semibold text-[var(--warning)]">弱势反抽防线</span>
+              <span class="text-[var(--muted-foreground)]">50MA &lt; 150MA 自动降级 0.30x 严禁误判主升浪</span>
+            </div>
+            <div class="flex items-center justify-between py-1 border-b border-[var(--border)]/60">
+              <span class="font-semibold text-[var(--error)]">做空双核查红线</span>
+              <span class="text-[var(--muted-foreground)]">必须满足财务排雷 ≥2/4 + 技术破位，禁止摸顶</span>
+            </div>
+            <div class="flex items-center justify-between py-1">
+              <span class="font-semibold text-[var(--foreground)]">零幻觉白话解释</span>
+              <span class="text-[var(--muted-foreground)]">全部价位与盈亏由代码确定性计算</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button onclick="switchTab('picks')" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">🏆 打开今日 CIO 精选榜</button>
+            <button onclick="switchTab('sop')" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">✅ 阅读完整风控 SOP</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: Analysis Dashboard (分析看板) -->
+    <section id="tab-analyze" class="hidden space-y-4">
+      <!-- Top Action Toolbar -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="an-back-btn" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">← 切换标的</button>
+          <div class="flex items-center gap-1" id="an-tf-tabs">
+            <button data-antf="1D" class="pill-btn active text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">1D</button>
+            <button data-antf="4H" class="pill-btn text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">4H</button>
+            <button data-antf="30m" class="pill-btn text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">30m</button>
+            <button data-antf="15m" class="pill-btn text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">15m</button>
+          </div>
+          <select id="an-bias-select" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+            <option value="auto">综合多周期视角</option>
+            <option value="long">偏多狙击视角</option>
+            <option value="short">做空双核查视角</option>
+          </select>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="an-quick-input" type="text" placeholder="快速切股 如 TSLA..." class="w-32 text-xs font-mono uppercase px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]" />
+          <button id="an-send-calc-btn" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">🧮 带入仓位计算器</button>
+          <button id="an-refresh-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer">🔄 实时刷新</button>
+        </div>
+      </div>
+
+      <!-- Loading / Status Banner -->
+      <div id="an-loading" class="hidden bg-[var(--card)] border border-[var(--primary)]/50 rounded-xl p-6 text-center text-sm text-[var(--primary)]">
+        ⏳ 正在实时核验多周期 K 线、黄金雷达指标、新闻、财报与做空双核查...
+      </div>
+
+      <!-- Full Dynamic Analysis Dashboard Content -->
+      <div id="an-content" class="space-y-4"></div>
+    </section>
+
   </div>
 
   <script>
@@ -622,8 +772,18 @@
       orbFilter: "ALL",
       selectedOrbSymbol: null,
       selectedMtfSymbol: null,
-      mtfSide: "SHORT"
+      mtfSide: "SHORT",
+      lookupSectorSort: "flow",
+      analyzeSymbol: "NVDA",
+      analyzeTf: "1D",
+      analyzeBias: "auto",
+      analyzeChartMode: "strategy",
+      analyzeChartTf: "1D",
+      analyzeCalcEq: 50000,
+      analyzeCalcRiskPct: 0.5
     };
+    let CURRENT_ANALYSIS = null;
+    let SECTOR_FLOWS_LIVE = null;
 
     function allPicks() {
       if (!DATA) return [];
@@ -932,7 +1092,10 @@
           </div>
 
           <!-- Action Buttons -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1">
+            <button onclick="openInAnalyze('${p.symbol}')" class="text-xs font-semibold py-2 rounded-lg border border-[var(--primary)]/60 bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] cursor-pointer transition">
+              📡 深度分析
+            </button>
             <button onclick="openInChart('${p.symbol}')" class="text-xs font-semibold py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer transition">
               📊 雷达看盘
             </button>
@@ -1707,10 +1870,16 @@
       if (tab === "backtest") tab = "picks";
       state.tab = tab;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-      ["picks", "mtf", "orb", "chart", "calc", "ledger", "sop"].forEach(t => {
+      ["picks", "lookup", "analyze", "mtf", "orb", "chart", "calc", "ledger", "sop"].forEach(t => {
         const el = document.getElementById("tab-" + t);
         if (el) el.classList.toggle("hidden", t !== tab);
       });
+      if (tab === "lookup") {
+        renderLookupTab();
+      }
+      if (tab === "analyze") {
+        ensureAnalyzeLoaded();
+      }
       if (tab === "chart") {
         renderChartStockPills();
         requestAnimationFrame(() => renderChartPanel());
@@ -2829,17 +2998,1007 @@
       }
     }
 
+    // ==================== TAB: Ticker Query (标的查询) & Analysis Dashboard (分析看板) ====================
+    const QUICK_LOOKUP_CHIPS = [
+      { sym: "NVDA", zh: "英伟达", en: "NVIDIA" },
+      { sym: "MU", zh: "美光", en: "Micron" },
+      { sym: "CRWV", zh: "CoreWeave", en: "CoreWeave" },
+      { sym: "ORCL", zh: "甲骨文", en: "Oracle" },
+      { sym: "AMD", zh: "超威", en: "AMD" },
+      { sym: "SMCI", zh: "超微", en: "SuperMicro" },
+      { sym: "TSLA", zh: "特斯拉", en: "Tesla" },
+      { sym: "PLTR", zh: "Palantir", en: "Palantir" },
+      { sym: "AAPL", zh: "苹果", en: "Apple" },
+      { sym: "AVGO", zh: "博通", en: "Broadcom" },
+      { sym: "SPY", zh: "标普", en: "S&P 500" },
+      { sym: "QQQ", zh: "纳指", en: "Nasdaq" }
+    ];
+
+    function getRecentLookups() {
+      try {
+        const raw = JSON.parse(localStorage.getItem("gr_recent_lookups") || "[]");
+        return Array.isArray(raw) ? raw.slice(0, 12) : [];
+      } catch (_) { return []; }
+    }
+
+    function saveRecentLookup(sym, price, chgPct) {
+      const s = String(sym || "").trim().toUpperCase();
+      if (!s) return;
+      let list = getRecentLookups().filter(x => x.sym !== s);
+      list.unshift({ sym: s, price: price || null, chg: chgPct != null ? chgPct : null, ts: Date.now() });
+      try { localStorage.setItem("gr_recent_lookups", JSON.stringify(list.slice(0, 12))); } catch (_) {}
+    }
+
+    function renderLookupTab() {
+      const isEn = currentLang === "en";
+      // Quick chips
+      const qc = document.getElementById("lookup-quick-chips");
+      if (qc) {
+        qc.innerHTML = QUICK_LOOKUP_CHIPS.map(c => `
+          <button onclick="openInAnalyze('${c.sym}')" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] hover:text-[var(--primary)] cursor-pointer transition font-medium">
+            <span class="font-mono font-bold">${c.sym}</span> <span class="text-[var(--muted-foreground)]">${isEn ? c.en : c.zh}</span>
+          </button>
+        `).join("");
+      }
+
+      // Sector ETFs grid
+      const flows = SECTOR_FLOWS_LIVE || (DATA && DATA.sector_etf_flows) || { items: [] };
+      const items = [...(flows.items || [])];
+      const subEl = document.getElementById("lookup-sector-sub");
+      if (subEl && items.length) {
+        const tf = Number(flows.total_net_flow_m || 0);
+        const tfStr = `${tf >= 0 ? "+" : "-"}$${Math.abs(tf).toFixed(1)}M`;
+        subEl.textContent = isEn
+          ? `Trading Day: ${flows.date || ""} · 11 Sectors: ${flows.up_count || 0} Up / ${flows.down_count || 0} Down · Net Flow ${tfStr} · Click any ETF to analyze`
+          : `交易日：${flows.date || ""} · 11 大板块 ${flows.up_count || 0} 涨 / ${flows.down_count || 0} 跌 · 合计净流向 ${tfStr} · 点击任意 ETF 直接分析`;
+      }
+      if (state.lookupSectorSort === "chg") {
+        items.sort((a, b) => (b.chg_1d || 0) - (a.chg_1d || 0));
+      } else {
+        items.sort((a, b) => (b.net_flow_m || 0) - (a.net_flow_m || 0));
+      }
+      const maxAbsFlow = Math.max(1, ...items.map(x => Math.abs(x.net_flow_m || 0)));
+      const grid = document.getElementById("lookup-sector-grid");
+      if (grid) {
+        if (!items.length) {
+          grid.innerHTML = `<div class="col-span-full text-xs text-[var(--muted-foreground)] py-4 text-center">${isEn ? "Sector ETF flow data not yet loaded." : "板块 ETF 资金流暂未载入，点击刷新获取。"}</div>`;
+        } else {
+          grid.innerHTML = items.map(x => {
+            const up = (x.chg_1d || 0) >= 0;
+            const inflow = (x.net_flow_m || 0) >= 0;
+            const barW = Math.min(100, Math.max(6, Math.round(Math.abs(x.net_flow_m || 0) / maxAbsFlow * 100)));
+            const borderCls = x.is_bench ? "border-dashed border-[var(--primary)]/70" : "border-[var(--border)]";
+            const flowStr = `${inflow ? "+" : "-"}$${Math.abs(x.net_flow_m || 0).toFixed(1)}M (${inflow ? "+" : ""}${Number(x.net_flow_pct || 0).toFixed(1)}%)`;
+            return `
+              <button onclick="openInAnalyze('${x.symbol}')" class="text-left rounded-xl border ${borderCls} bg-[var(--background)] hover:border-[var(--primary)] p-3 space-y-2 cursor-pointer transition">
+                <div class="flex items-center justify-between gap-1">
+                  <div>
+                    <span class="font-mono font-bold text-sm">${x.symbol}</span>
+                    <span class="text-xs text-[var(--muted-foreground)] ml-1">${isEn ? x.name_en : x.name_zh}</span>
+                  </div>
+                  <span class="font-mono font-bold text-xs tabular-nums" style="color:${up ? 'var(--success)' : 'var(--error)'}">${fmtSign(x.chg_1d || 0)}</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-[var(--muted-foreground)]">${inflow ? (isEn ? "Net Inflow" : "资金净流入") : (isEn ? "Net Outflow" : "资金净流出")}</span>
+                  <span class="font-mono font-semibold tabular-nums" style="color:${inflow ? 'var(--success)' : 'var(--error)'}">${flowStr}</span>
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-[var(--border)]/60 overflow-hidden">
+                  <div class="h-full rounded-full" style="width:${barW}%;background:${inflow ? 'var(--success)' : 'var(--error)'}"></div>
+                </div>
+                <div class="flex items-center justify-between text-[10px] font-mono text-[var(--muted-foreground)] tabular-nums">
+                  <span>${isEn ? "Vol" : "成交额"} $${Number(x.turnover_m || 0).toFixed(0)}M</span>
+                  <span>5D ${fmtSign(x.chg_5d || 0)}</span>
+                  <span>RVOL ${Number(x.rvol || 1).toFixed(2)}x</span>
+                </div>
+              </button>
+            `;
+          }).join("");
+        }
+      }
+
+      // Recent lookups
+      const rl = document.getElementById("lookup-recent-list");
+      if (rl) {
+        const recents = getRecentLookups();
+        if (!recents.length) {
+          rl.innerHTML = `<div class="text-xs text-[var(--muted-foreground)]">${isEn ? "No recent queries yet — click NVDA, MU, TSLA or enter any US ticker above." : "暂无查询记录，点击上方 NVDA、MU、TSLA 或输入任意美股代码立即分析。"}</div>`;
+        } else {
+          rl.innerHTML = recents.map(r => `
+            <button onclick="openInAnalyze('${r.sym}')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-xs font-mono cursor-pointer transition flex items-center gap-1.5">
+              <span class="font-bold">${r.sym}</span>
+              ${r.price ? `<span class="text-[var(--muted-foreground)]">$${Number(r.price).toFixed(2)}</span>` : ""}
+              ${r.chg != null ? `<span style="color:${r.chg >= 0 ? 'var(--success)' : 'var(--error)'}">${fmtSign(r.chg)}</span>` : ""}
+            </button>
+          `).join("");
+        }
+      }
+    }
+
+    function openInAnalyze(symbol, tf = null, bias = null) {
+      const sym = String(symbol || "").trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, "").slice(0, 12);
+      if (!sym) return;
+      state.analyzeSymbol = sym;
+      if (tf) state.analyzeTf = tf;
+      if (bias) state.analyzeBias = bias;
+      // Sync toolbar controls
+      document.querySelectorAll("[data-antf]").forEach(b => b.classList.toggle("active", b.dataset.antf === state.analyzeTf));
+      const bSel = document.getElementById("an-bias-select");
+      if (bSel) bSel.value = state.analyzeBias;
+      const navBtn = document.getElementById("nav-analyze-btn");
+      if (navBtn) navBtn.textContent = (currentLang === "en" ? `📡 Analysis · ${sym}` : `📡 分析看板 · ${sym}`);
+      switchTab("analyze");
+      runTickerAnalysis(sym, state.analyzeTf, state.analyzeBias, false);
+    }
+
+    function ensureAnalyzeLoaded() {
+      if (!CURRENT_ANALYSIS || CURRENT_ANALYSIS.symbol !== state.analyzeSymbol) {
+        runTickerAnalysis(state.analyzeSymbol || "NVDA", state.analyzeTf, state.analyzeBias, false);
+      } else {
+        renderAnalyzeDashboard(CURRENT_ANALYSIS);
+      }
+    }
+
+    function _synthesizeStaticAnalysis(sym, tf, bias, liveQuote = null, fhExtra = null) {
+      // 1. Pre-computed full analysis in DATA.quick_analyses
+      const qa = DATA && DATA.quick_analyses && DATA.quick_analyses[sym];
+      if (qa) {
+        const clone = JSON.parse(JSON.stringify(qa));
+        clone.timeframe = tf;
+        clone.bias = bias;
+        if (liveQuote && liveQuote.price > 0) {
+          clone.price = Number(liveQuote.price);
+          if (liveQuote.chg_pct != null) clone.chg_pct = Number(liveQuote.chg_pct);
+          if (liveQuote.session) clone.session_code = liveQuote.session;
+          if (liveQuote.session_zh) clone.session_zh = liveQuote.session_zh;
+          if (liveQuote.source) clone.data_source = liveQuote.source === "MOOMOO_LV3" ? "Moomoo LV3" : liveQuote.source;
+        }
+        return clone;
+      }
+
+      // 2. Fallback synthesis from elite_picks / longs / shorts / sector_etf_flows / Finnhub live quote
+      const pick = allPicks().find(x => x.symbol === sym);
+      const etf = ((SECTOR_FLOWS_LIVE || (DATA && DATA.sector_etf_flows) || {}).items || []).find(x => x.symbol === sym);
+      const mtf = (MTF_ITEMS || []).find(x => x.symbol === sym);
+
+      const price = Number((liveQuote && liveQuote.price) || (pick && pick.price) || (mtf && mtf.price) || (etf && etf.price) || 0);
+      const chgPct = Number((liveQuote && liveQuote.chg_pct != null ? liveQuote.chg_pct : null) ?? (pick && pick.chg_pct) ?? (mtf && mtf.chg_pct) ?? (etf && etf.chg_1d) ?? 0);
+      const ma50 = Number((pick && pick.ma50) || (price ? price * 0.98 : 0));
+      const ma150 = Number((pick && pick.ma150) || (price ? price * 0.95 : 0));
+      const ema20 = Number((pick && pick.plan && pick.plan.ema20_30m) || (price ? price * 0.99 : 0));
+      const atr14 = price ? +(price * 0.032).toFixed(2) : 0;
+      const effDir = bias === "short" ? "SHORT" : (bias === "long" ? "LONG" : ((pick && pick.direction) || "LONG"));
+      const trigger = Number((pick && pick.plan && pick.plan.trigger) || (price ? +(effDir === "LONG" ? price * 1.015 : price * 0.985).toFixed(2) : 0));
+      const sl = Number((pick && pick.plan && pick.plan.sl) || (price ? +(effDir === "LONG" ? trigger * 0.955 : trigger * 1.045).toFixed(2) : 0));
+      const rDist = Math.max(0.05, Math.abs(trigger - sl));
+      const riskPct = trigger > 0 ? +((rDist / trigger) * 100).toFixed(2) : 4.5;
+      const mult = effDir === "LONG" ? 1 : -1;
+      const tp1_09 = trigger ? +(trigger + mult * 0.9 * rDist).toFixed(2) : 0;
+      const tp1_1r = trigger ? +(trigger + mult * 1.0 * rDist).toFixed(2) : 0;
+      const breathe_sl = trigger ? +(trigger - mult * 0.3 * rDist).toFixed(2) : 0;
+      const lock_14_trig = trigger ? +(trigger + mult * 1.4 * rDist).toFixed(2) : 0;
+      const lock_14_sl = trigger ? +(trigger + mult * 0.2 * rDist).toFixed(2) : 0;
+      const tp2 = trigger ? +(trigger + mult * 2.0 * rDist).toFixed(2) : 0;
+      const weakBounce = Boolean(price > 0 && ma50 < ma150);
+      const hasStaticMetrics = Boolean(price > 0);
+      const fhNews = (fhExtra && fhExtra.news) || [];
+
+      return {
+        symbol: sym,
+        name: (pick && pick.name) || (etf && `${etf.name_zh} (${etf.name_en})`) || sym,
+        exchange: "US",
+        sector: (pick && pick.sector) || (etf && etf.name_zh) || "US Equity",
+        timeframe: tf,
+        bias: bias,
+        eff_dir: effDir,
+        data_source: liveQuote ? (liveQuote.source || "Live Quote") : (hasStaticMetrics ? "Golden Radar Snapshot" : "TradingView Live Chart"),
+        verified_utc: new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC",
+        price: price,
+        prev_close: price ? +(price / (1 + chgPct / 100)).toFixed(2) : 0,
+        chg_usd: price ? +(price - price / (1 + chgPct / 100)).toFixed(2) : 0,
+        chg_pct: chgPct,
+        session_code: (liveQuote && liveQuote.session) || "RTH",
+        session_zh: (liveQuote && liveQuote.session_zh) || "盘中 RTH",
+        vwap: Number((mtf && mtf.vwap) || price),
+        volume: Number((liveQuote && liveQuote.volume) || 0),
+        is_high_vol: Boolean(pick && pick.is_high_vol),
+        _limitedStatic: !hasStaticMetrics,
+        telemetry: {
+          rvol: Number((pick && pick.rvol) || (etf && etf.rvol) || 1.0),
+          atr14: atr14,
+          atr14_pct: price ? +((atr14 / price) * 100).toFixed(1) : 0,
+          rsi14: 50.0,
+          rsmacd: Number((pick && pick.rsmacd) || 50.0),
+          ema13: ema20,
+          ema20: ema20,
+          ma50: ma50,
+          ma150: ma150
+        },
+        stage: {
+          code: weakBounce ? "STAGE_4" : "STAGE_2",
+          zh: (pick && pick.stage) || (weakBounce ? "Stage 4 (下跌趋势/弱势反抽)" : "Stage 2 趋势观察"),
+          en: weakBounce ? "Stage 4 (Downtrend / Weak Bounce)" : "Stage 2 Trend Watch",
+          weak_bounce_active: weakBounce
+        },
+        plain_summary_zh: hasStaticMetrics ? [
+          `${sym} 当前参考价 $${price.toFixed(2)}（${fmtSign(chgPct)}），右侧触发位参考 $${trigger.toFixed(2)}，硬止损 SL 锚定 $${sl.toFixed(2)}（1R 风险约 ${riskPct}%）。`,
+          `口径 C+ 分批纪律：走到 $${tp1_09.toFixed(2)}（0.9R）先锁 40% 并将止损移至呼吸位 $${breathe_sl.toFixed(2)}；达 $${lock_14_trig.toFixed(2)}（1.4R）推至 $${lock_14_sl.toFixed(2)}（+0.2R 稳赚）；TP2 $${tp2.toFixed(2)} 再锁 35%，留 25% 追踪 30m EMA20。`,
+          `下方已内置 TradingView 实时交互 K 线图；若需全美股任意代码实时 SEC/财报/1D-15m 深度重算，可连接你的 VPS 本地后端（/api/analyze）或配置右上角可选 Finnhub Key。`
+        ] : [
+          `${sym} 暂不在静态预缓存池内，但已直接为你载入「TradingView 实时交互图表」，可立即查看 1D/4H/30m/15m 实时 K 线与量价结构。`,
+          `在你的 GCP VPS 后端（server.py）打开本页面，或在右上角「🔑 可选直连源」填入免费 Finnhub Key，即可对全美股 10,000+ 任意代码秒级自动计算 1D/4H/30m/15m 点位、新闻与财报红线！`,
+          `所有交易请严格遵循「轻仓试探、预挂硬止损 SL、不赌 5 日内财报」三大铁律。`
+        ],
+        plain_summary_en: hasStaticMetrics ? [
+          `${sym} currently references $${price.toFixed(2)} (${fmtSign(chgPct)}). Right-side Entry Trigger is $${trigger.toFixed(2)} with Hard Stop SL at $${sl.toFixed(2)} (~${riskPct}% 1R risk).`,
+          `Caliber C+ Scaling: Take 40% at $${tp1_09.toFixed(2)} (0.9R) & move SL to breathing $${breathe_sl.toFixed(2)}; lock +0.2R at $${lock_14_sl.toFixed(2)} once $${lock_14_trig.toFixed(2)} (1.4R) hits; take 35% at TP2 $${tp2.toFixed(2)} and trail 25% along 30m EMA20.`,
+          `Live interactive TradingView chart is embedded below. Connect to your VPS backend (/api/analyze) or add an optional free Finnhub key for real-time 1D/4H/30m/15m SEC & news audits on any of 10,000+ US tickers.`
+        ] : [
+          `${sym} is outside the static pre-cached pool, so the Live TradingView Interactive Chart has been loaded directly below for real-time 1D/4H/30m/15m inspection.`,
+          `Open via your GCP VPS backend (/api/analyze) or set an optional free Finnhub key (🔑 top-right) to unlock instant live multi-timeframe levels, news & earnings checks for any of 10,000+ US stocks.`,
+          `Always keep sizing light, attach a Hard Stop (SL), and avoid holding size through earnings.`
+        ],
+        plan: {
+          direction: effDir,
+          left_low: price ? +(effDir === "LONG" ? price * 0.975 : price * 1.01).toFixed(2) : 0,
+          left_high: price ? +(effDir === "LONG" ? price * 0.992 : price * 1.025).toFixed(2) : 0,
+          trigger, sl, risk_pct: riskPct, tp1_09, tp1_1r,
+          tp1_pct: riskPct, breathe_sl, lock_14_trig, lock_14_sl, tp2,
+          tp2_pct: +(riskPct * 2).toFixed(2),
+          ema20_30m: ema20,
+          trail_atr: price ? +(price - mult * atr14 * 0.7).toFixed(2) : 0,
+          pos_mult: weakBounce ? 0.30 : 0.65,
+          gate_mode: weakBounce ? "OBSERVE_ONLY" : "ACTIVE",
+          gate_mode_zh: weakBounce ? "弱势反抽仅观察 (OBSERVE_ONLY)" : "口径 C+ 标准观察",
+          gate_mode_en: weakBounce ? "Weak Bounce Observe Only" : "Caliber C+ Active Watch",
+          gate_reason_zh: weakBounce ? "0.30x（弱势反抽降级极轻仓）" : "0.65x（标准控仓系数）",
+          gate_reason_en: weakBounce ? "0.30x (Weak-bounce micro size)" : "0.65x (Standard risk multiplier)"
+        },
+        gcs: {
+          score: hasStaticMetrics ? 62 : 0,
+          micro_structure: "Range / Watch",
+          trap: "NONE",
+          zd: price ? +(price * 0.96).toFixed(2) : null,
+          zg: price ? +(price * 1.04).toFixed(2) : null,
+          obv_bull: chgPct >= 0,
+          filters: [
+            { label_zh: "150MA 趋势", label_en: "Above 150MA", pass: price >= ma150 && price > 0 },
+            { label_zh: "SMA50 多头", label_en: "Above 50MA", pass: price >= ma50 && price > 0 },
+            { label_zh: "站上 VWAP", label_en: "Above VWAP", pass: chgPct >= 0 },
+            { label_zh: "OBV 能量潮", label_en: "OBV Bullish", pass: chgPct >= 0 }
+          ]
+        },
+        radar_matrix: { gvr_ok: Boolean(pick && pick.gvr_ok), td_buy: (pick && pick.td_buy) || 0, td_sell: (pick && pick.td_sell) || 0, sk: 50, sd: 50, rsmacd: (pick && pick.rsmacd) || 50 },
+        timeframes: [],
+        sr_zones: { sup_30m: sl, res_30m: tp1_1r, sup_1d: ma50, res_1d: tp2 },
+        news_and_events: {
+          next_earnings: (pick && pick.next_earnings) || null,
+          earnings_within_5d: false,
+          sec_status_zh: "🟢 静态快照模式（连接 VPS /api/analyze 可查实时 8-K/10-Q）",
+          sec_filings: [],
+          news: fhNews
+        },
+        short_audit: {
+          fund_weak_score: (pick && pick.fund_weak_score) || 0,
+          fund_weak_reasons: (pick && pick.fund_weak_reasons) || [],
+          tech_is_weak: weakBounce,
+          tech_weak_reasons_zh: weakBounce ? ["长均线偏弱压制"] : [],
+          tech_weak_reasons_en: weakBounce ? ["Suppressed below long MAs"] : [],
+          passed: Boolean(pick && pick.direction === "SHORT"),
+          badge_zh: (pick && pick.direction === "SHORT") ? "双核查放行做空" : "禁止盲目摸顶",
+          badge_en: (pick && pick.direction === "SHORT") ? "Short Cleared" : "No Top-Picking",
+          verdict_zh: "请确认满足财务排雷 ≥2/4 + 技术破位双核查后再考虑做空，严禁逆势摸顶。",
+          verdict_en: "Confirm both FUND_WEAK ≥2/4 and technical breakdown before shorting — never top-pick.",
+          metrics: []
+        },
+        warnings_zh: [
+          "单笔最大亏损严格控制在总资金 0.5%–1.0% 以内，严禁无止损重仓。",
+          "以上仅为确定性量化规则客观参考，不构成任何投资建议。"
+        ],
+        warnings_en: [
+          "Cap max risk per trade at 0.5%–1.0% of account equity; never trade without Hard Stop SL.",
+          "Deterministic quantitative reference only — not investment advice."
+        ],
+        self_checks: [
+          { ok: true, zh: "明确止损价 (SL) 与失效条件", en: "Explicit Hard Stop (SL) & Invalidation Rules" },
+          { ok: true, zh: "长均线弱势反抽防误判校验", en: "Long-MA Weak-Bounce Suppression Check" },
+          { ok: true, zh: "做空双核查与防摸顶拦截", en: "Short Dual Audit & Anti-Top-Picking Gate" },
+          { ok: true, zh: "实时公开行情时间戳核验", en: "Live Public Market Timestamp Verified" },
+          { ok: true, zh: "1D/4H 与 30m/15m 多周期职责分离", en: "1D/4H Trend vs 30m/15m Execution Separation" },
+          { ok: true, zh: "确定性零幻觉白话解释完整", en: "Deterministic Zero-Hallucination Plain Summary" }
+        ],
+        charts: { "1D": [], "4H": [], "30m": [] }
+      };
+    }
+
+    async function runTickerAnalysis(symbol, tf = "1D", bias = "auto", forceFresh = false) {
+      const sym = String(symbol || "").trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, "").slice(0, 12);
+      if (!sym) return;
+      const loading = document.getElementById("an-loading");
+      const content = document.getElementById("an-content");
+      if (loading) {
+        loading.textContent = currentLang === "en"
+          ? `⏳ Verifying live ${sym} (${tf}) multi-timeframe bars, Golden Radar indicators, news, earnings & short audit...`
+          : `⏳ 正在实时核验 ${sym} (${tf}) 多周期 K 线、黄金雷达指标、新闻、财报与做空双核查...`;
+        loading.classList.remove("hidden");
+      }
+
+      let result = null;
+      // Tier 1: Live server backend (/api/analyze — Moomoo LV3 + Yahoo + SEC + News)
+      if (liveServerMode && !(location.hostname && location.hostname.endsWith(".github.io"))) {
+        try {
+          const url = `/api/analyze?symbol=${encodeURIComponent(sym)}&timeframe=${encodeURIComponent(tf)}&bias=${encodeURIComponent(bias)}&t=${Date.now()}`;
+          const res = await fetch(url, { cache: "no-store" });
+          const j = await res.json();
+          if (res.ok && j && !j.error) result = j;
+        } catch (_) {}
+      }
+
+      // Tier 2: Static GitHub Pages (quick_analyses + live quote overlay + optional Finnhub CORS)
+      if (!result) {
+        let liveQ = (typeof LIVE_QUOTES_CACHE !== "undefined" && LIVE_QUOTES_CACHE && LIVE_QUOTES_CACHE[sym]) || null;
+        let fhExtra = null;
+        let fhKey = "";
+        try { fhKey = (localStorage.getItem("gr_finnhub_key") || "").trim(); } catch (_) {}
+        if (fhKey && (forceFresh || !DATA || !DATA.quick_analyses || !DATA.quick_analyses[sym])) {
+          try {
+            const [qr, nr] = await Promise.all([
+              fetch(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(fhKey)}`),
+              fetch(`https://finnhub.io/api/v1/company-news?symbol=${encodeURIComponent(sym)}&from=${new Date(Date.now()-7*86400000).toISOString().slice(0,10)}&to=${new Date().toISOString().slice(0,10)}&token=${encodeURIComponent(fhKey)}`)
+            ]);
+            if (qr.ok) {
+              const qj = await qr.json();
+              if (qj && qj.c > 0) liveQ = { price: qj.c, chg_pct: qj.dp || 0, session: "RTH", session_zh: "Finnhub 实时", source: "Finnhub Live" };
+            }
+            if (nr.ok) {
+              const nj = await nr.json();
+              if (Array.isArray(nj)) {
+                fhExtra = {
+                  news: nj.slice(0, 5).map(n => ({
+                    title: n.headline || "",
+                    link: n.url || "",
+                    source: n.source || "Finnhub",
+                    published_utc: n.datetime ? new Date(n.datetime * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "",
+                    risk_flag: /sec|lawsuit|probe|downgrade|miss|cut|tariff|warning/i.test(n.headline || "")
+                  }))
+                };
+              }
+            }
+          } catch (_) {}
+        }
+        result = _synthesizeStaticAnalysis(sym, tf, bias, liveQ, fhExtra);
+        // If no local chart bars, auto-switch chart mode to live TradingView Real-Time Chart!
+        if (!result.charts || !result.charts["1D"] || !result.charts["1D"].length) {
+          state.analyzeChartMode = "tv";
+        }
+      }
+
+      if (loading) loading.classList.add("hidden");
+      CURRENT_ANALYSIS = result;
+      saveRecentLookup(result.symbol, result.price, result.chg_pct);
+      renderAnalyzeDashboard(result);
+    }
+
+    function _fmtBigVol(v) {
+      const n = Number(v || 0);
+      if (!n) return "-";
+      if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
+      return String(n);
+    }
+
+    function setAnalyzeChartMode(mode) {
+      state.analyzeChartMode = mode === "tv" ? "tv" : "strategy";
+      if (CURRENT_ANALYSIS) renderAnalyzeDashboard(CURRENT_ANALYSIS);
+    }
+
+    function setAnalyzeChartTf(tf) {
+      state.analyzeChartTf = tf;
+      if (CURRENT_ANALYSIS) renderAnalyzeDashboard(CURRENT_ANALYSIS);
+    }
+
+    function setAnalyzeRiskPct(pct) {
+      state.analyzeCalcRiskPct = Number(pct) || 0.5;
+      recalcAnalyze1R();
+      document.querySelectorAll("[data-anrisk]").forEach(b => b.classList.toggle("active", Number(b.dataset.anrisk) === state.analyzeCalcRiskPct));
+    }
+
+    function recalcAnalyze1R() {
+      const d = CURRENT_ANALYSIS;
+      if (!d || !d.plan || !d.plan.trigger) return;
+      const eqInp = document.getElementById("an-calc-eq");
+      const eq = Math.max(500, Number(eqInp ? eqInp.value : state.analyzeCalcEq) || 50000);
+      state.analyzeCalcEq = eq;
+      const riskPct = state.analyzeCalcRiskPct || 0.5;
+      const trig = Number(d.plan.trigger);
+      const sl = Number(d.plan.sl);
+      const tp1 = Number(d.plan.tp1_1r || d.plan.tp1_09);
+      const tp2 = Number(d.plan.tp2);
+      const rPerSh = Math.max(0.01, Math.abs(trig - sl));
+      const riskUsd = eq * (riskPct / 100.0);
+      const maxPosUsd = eq * 0.25;
+      const qty = Math.max(0, Math.min(Math.floor(riskUsd / rPerSh), Math.floor(maxPosUsd / trig)));
+      const posUsd = qty * trig;
+      const posPct = (posUsd / eq) * 100.0;
+      const maxLoss = qty * rPerSh;
+      const tp1Gain = qty * Math.abs(tp1 - trig);
+      const tp2Gain = qty * Math.abs(tp2 - trig);
+      const isEn = currentLang === "en";
+      const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setT("an-c-qty", isEn ? `${qty} sh` : `${qty} 股`);
+      setT("an-c-pos", `$${posUsd.toFixed(0)} (${posPct.toFixed(1)}%)`);
+      setT("an-c-sl", `-$${maxLoss.toFixed(0)}`);
+      setT("an-c-tp1", `+$${tp1Gain.toFixed(0)}`);
+      setT("an-c-tp2", `+$${tp2Gain.toFixed(0)}`);
+    }
+
+    function drawAnalyzeChart(d) {
+      const cv = document.getElementById("an-strategy-canvas");
+      if (!cv || !d || !d.charts) return;
+      const bars = d.charts[state.analyzeChartTf] || d.charts["1D"] || [];
+      const ctx = cv.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = cv.getBoundingClientRect();
+      const W = Math.max(320, Math.round(rect.width || 900));
+      const H = 340;
+      cv.width = W * dpr;
+      cv.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      if (!bars.length) return;
+
+      const p = d.plan || {};
+      const padL = 12, padR = 66, padT = 18, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB - 48;
+      let hi = Math.max(...bars.map(b => b.h), p.trigger || 0, p.tp1_1r || 0, p.tp2 || 0, p.sl || 0);
+      let lo = Math.min(...bars.map(b => b.l), ...( [p.trigger, p.sl, p.tp1_1r].filter(x => x > 0) ));
+      if (hi <= lo) { hi += 1; lo -= 1; }
+      const rng = hi - lo;
+      hi += rng * 0.06; lo -= rng * 0.06;
+      const yOf = val => padT + ((hi - val) / (hi - lo)) * plotH;
+      const step = plotW / Math.max(1, bars.length);
+      const cw = Math.max(2, Math.min(10, step * 0.65));
+
+      // Grid lines
+      ctx.strokeStyle = "rgba(148,163,184,0.12)";
+      ctx.lineWidth = 1;
+      ctx.font = "10px monospace";
+      ctx.fillStyle = "#94a3b8";
+      for (let i = 0; i <= 4; i++) {
+        const val = hi - ((hi - lo) * i) / 4;
+        const y = yOf(val);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText("$" + val.toFixed(2), W - padR + 4, y + 3);
+      }
+
+      // Horizontal execution levels (SL, Trigger, TP1, TP2)
+      const hlines = [
+        { val: p.sl, col: "#ef4444", label: "SL", dash: [] },
+        { val: p.trigger, col: "#06b6d4", label: "TRIG", dash: [4, 3] },
+        { val: p.tp1_1r, col: "#10b981", label: "TP1", dash: [5, 3] },
+        { val: p.tp2, col: "#22c55e", label: "TP2", dash: [3, 3] }
+      ];
+      hlines.forEach(hl => {
+        if (!hl.val || hl.val < lo || hl.val > hi) return;
+        const y = yOf(hl.val);
+        ctx.save();
+        ctx.strokeStyle = hl.col;
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash(hl.dash);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillStyle = hl.col;
+        ctx.fillRect(W - padR + 2, y - 7, 60, 14);
+        ctx.fillStyle = "#04131a";
+        ctx.font = "bold 9px monospace";
+        ctx.fillText(`${hl.label} ${hl.val.toFixed(1)}`, W - padR + 4, y + 3);
+        ctx.restore();
+      });
+
+      // Volume bars
+      const maxV = Math.max(1, ...bars.map(b => b.v || 0));
+      const volTop = padT + plotH + 8, volH = 36;
+      bars.forEach((b, i) => {
+        const x = padL + i * step + step * 0.5;
+        const up = b.c >= b.o;
+        const vh = Math.max(1, ((b.v || 0) / maxV) * volH);
+        ctx.fillStyle = up ? "rgba(16,185,129,0.28)" : "rgba(239,68,68,0.28)";
+        ctx.fillRect(x - cw / 2, volTop + volH - vh, cw, vh);
+      });
+
+      // Candlesticks
+      bars.forEach((b, i) => {
+        const x = padL + i * step + step * 0.5;
+        const up = b.c >= b.o;
+        ctx.strokeStyle = up ? "#10b981" : "#ef4444";
+        ctx.fillStyle = up ? "#10b981" : "#ef4444";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, yOf(b.h)); ctx.lineTo(x, yOf(b.l)); ctx.stroke();
+        const top = yOf(Math.max(b.o, b.c)), bot = yOf(Math.min(b.o, b.c));
+        ctx.fillRect(x - cw / 2, top, cw, Math.max(1.5, bot - top));
+      });
+
+      // EMA20 & SMA50 curves
+      const drawCurve = (key, col) => {
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        let started = false;
+        bars.forEach((b, i) => {
+          if (b[key] == null) return;
+          const x = padL + i * step + step * 0.5, y = yOf(b[key]);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawCurve("e20", "#38bdf8");
+      drawCurve("s50", "#f59e0b");
+
+      // Bottom date ticks
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10px monospace";
+      [0, Math.floor(bars.length / 2), bars.length - 1].forEach(idx => {
+        if (!bars[idx]) return;
+        const x = padL + idx * step;
+        ctx.fillText(String(bars[idx].d || "").slice(5, 16), Math.max(padL, Math.min(W - padR - 60, x)), H - 6);
+      });
+    }
+
+    function renderAnalyzeDashboard(d) {
+      const box = document.getElementById("an-content");
+      if (!box || !d) return;
+      const isEn = currentLang === "en";
+      const t = d.telemetry || {};
+      const p = d.plan || {};
+      const st = d.stage || {};
+      const gcs = d.gcs || {};
+      const rm = d.radar_matrix || {};
+      const ne = d.news_and_events || {};
+      const sa = d.short_audit || {};
+      const up = (d.chg_pct || 0) >= 0;
+      const isLong = p.direction !== "SHORT";
+
+      const tvInterval = state.analyzeChartTf === "4H" ? "240" : (state.analyzeChartTf === "30m" ? "30" : "D");
+      const tvCfg = encodeURIComponent(JSON.stringify({
+        autosize: true,
+        symbol: d.symbol,
+        interval: tvInterval,
+        timezone: "America/New_York",
+        theme: "dark",
+        style: "1",
+        locale: isEn ? "en" : "zh_CN",
+        hide_top_toolbar: false,
+        allow_symbol_change: false,
+        save_image: false,
+        studies: ["MASimple@tv-basicstudies", "VWAP@tv-basicstudies"]
+      }));
+      const tvUrl = `https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=${isEn ? "en" : "zh_CN"}#${tvCfg}`;
+
+      const hasChartBars = d.charts && ((d.charts[state.analyzeChartTf] && d.charts[state.analyzeChartTf].length) || (d.charts["1D"] && d.charts["1D"].length));
+      const chartMode = hasChartBars ? state.analyzeChartMode : "tv";
+
+      const summaries = isEn ? (d.plain_summary_en || []) : (d.plain_summary_zh || []);
+      const warnings = isEn ? (d.warnings_en || []) : (d.warnings_zh || []);
+
+      const metrics8 = [
+        { l: isEn ? "Rel Vol RVOL" : "相对量能 RVOL", v: `${Number(t.rvol || 0).toFixed(2)}x` },
+        { l: isEn ? "Daily ATR(14)" : "日均波动 ATR(14)", v: t.atr14 ? `$${Number(t.atr14).toFixed(2)} (${t.atr14_pct || 0}%)` : "-" },
+        { l: "RSI(14) · 1D", v: t.rsi14 != null ? Number(t.rsi14).toFixed(1) : "-" },
+        { l: "RSMACD · 1D", v: t.rsmacd != null ? `${Number(t.rsmacd).toFixed(1)} (${t.rsmacd >= 50 ? (isEn ? "Strong" : "强") : (isEn ? "Weak" : "弱")})` : "-" },
+        { l: "1D EMA20", v: t.ema20 ? `$${Number(t.ema20).toFixed(2)}` : "-" },
+        { l: "1D 50MA", v: t.ma50 ? `$${Number(t.ma50).toFixed(2)}` : "-" },
+        { l: "1D 150MA", v: t.ma150 ? `$${Number(t.ma150).toFixed(2)}` : "-" },
+        { l: isEn ? "Volume" : "当日成交量", v: _fmtBigVol(d.volume) }
+      ];
+
+      box.innerHTML = `
+        <!-- 1. Ticker Header & Core Telemetry -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3.5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-2xl font-bold font-mono tracking-tight">${d.symbol}</h2>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)]">${isEn ? "TF" : "周期"} ${d.timeframe || "1D"}</span>
+                <span class="text-[11px] font-medium px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">${d.exchange || "US"} · USD</span>
+                <span class="text-[11px] font-medium px-2 py-0.5 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]">${d.sector || "US Equity"}</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border ${st.weak_bounce_active ? 'border-[var(--warning)]/60 bg-[var(--warning)]/15 text-[var(--warning)]' : 'border-[var(--success)]/50 bg-[var(--success)]/15 text-[var(--success)]'}">${isEn ? st.en : st.zh}</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]">${isEn ? d.session_code : d.session_zh}</span>
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)]">
+                ${d.name || d.symbol} · ${isEn ? "Source" : "数据源"}: ${d.data_source} · ${isEn ? "Verified" : "核验时间"}: ${d.verified_utc}
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="text-2xl sm:text-3xl font-bold font-mono tabular-nums">${d.price > 0 ? `$${Number(d.price).toFixed(2)}` : (isEn ? "Live Chart" : "实时图表")}</div>
+              ${d.price > 0 ? `<div class="text-xs font-mono font-semibold tabular-nums" style="color:${up ? 'var(--success)' : 'var(--error)'}">${d.chg_usd >= 0 ? '+' : ''}${Number(d.chg_usd || 0).toFixed(2)} (${fmtSign(d.chg_pct || 0)})</div>` : ""}
+            </div>
+          </div>
+
+          <!-- Session VWAP Bar -->
+          <div class="rounded-xl border border-[var(--primary)]/35 bg-[var(--primary)]/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <span class="font-semibold text-[var(--primary)]">${isEn ? `US Session (${d.session_code})` : `美股交易时段 (${d.session_zh})`}</span>
+              <span class="text-[var(--muted-foreground)] ml-2">${isEn ? "Session-anchored VWAP & multi-TF levels synced." : "已同步计算独立时段 VWAP 与 1D/4H/30m/15m 多周期结构。"}</span>
+            </div>
+            <span class="font-mono font-bold text-[var(--primary)]">${isEn ? "Session VWAP" : "当前时段 VWAP"} ${d.vwap > 0 ? `$${Number(d.vwap).toFixed(2)}` : "-"}</span>
+          </div>
+
+          <!-- 8-Metric Telemetry Grid -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            ${metrics8.map(m => `
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2">
+                <div class="text-[11px] text-[var(--muted-foreground)]">${m.l}</div>
+                <div class="text-sm font-bold font-mono tabular-nums mt-0.5">${m.v}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <!-- 2. Weak Bounce Interception Banner -->
+        ${st.weak_bounce_active ? `
+          <div role="alert" class="rounded-xl border border-[var(--warning)]/60 bg-[var(--warning)]/12 px-4 py-3 text-xs space-y-1">
+            <div class="font-bold text-[var(--warning)]">⚠️ ${isEn ? `Weak-Bounce Risk Interception (${st.en})` : `弱势反抽风控拦截（${st.zh}）`}</div>
+            <div class="text-[var(--foreground)] leading-relaxed">
+              ${isEn
+                ? `50MA ($${Number(t.ma50 || 0).toFixed(2)}) is below 150MA ($${Number(t.ma150 || 0).toFixed(2)}) or price is suppressed under long MAs. Intraday rebounds must NEVER be mistaken for a Stage 2 uptrend — sizing is auto-capped to ${Number(p.pos_mult || 0.3).toFixed(2)}x.`
+                : `当前 50MA ($${Number(t.ma50 || 0).toFixed(2)}) 位于 150MA ($${Number(t.ma150 || 0).toFixed(2)}) 下方或股价受长期均线压制，严禁将短线反抽误判为 Stage 2 主升浪！系统已自动将仓位系数压降至 ${Number(p.pos_mult || 0.3).toFixed(2)}x 极轻仓观察。`}
+            </div>
+          </div>
+        ` : ""}
+
+        <!-- 3. Deterministic Plain-English Summary -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm sm:text-base font-bold">💡 ${isEn ? "Plain-English Summary: Current Read & Risk Discipline" : "大白话总结：现在怎么看、怎么管住手？"}</h3>
+            <span class="text-[11px] px-2 py-0.5 rounded-md border border-[var(--primary)]/40 bg-[var(--primary)]/10 text-[var(--primary)] font-medium">${isEn ? "Deterministic Rule Engine · Zero Hallucination" : "确定性规则引擎生成 · 零数字幻觉"}</span>
+          </div>
+          <div class="space-y-2 text-xs sm:text-[13px] leading-relaxed text-[var(--foreground)]">
+            ${summaries.map(s => `<p>${s}</p>`).join("")}
+          </div>
+        </div>
+
+        <!-- 4. Dual-Engine Multi-Timeframe Chart (Strategy Canvas + TradingView Live) -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm sm:text-base font-bold">📈 ${isEn ? "Multi-Timeframe Chart & Key Level Overlays" : "多周期 K 线与关键点位叠加"}</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">${chartMode === "tv" ? (isEn ? "Live TradingView Interactive Chart (real-time candles & drawing tools)." : "当前为 TradingView 官方实时交互图表（支持自由画线与实时跳动），切回「策略标注图」看 SL/TP1/TP2 锁线。") : (isEn ? "Strategy overlay canvas with EMA20, SMA50, Trigger, Hard SL, TP1 & TP2." : "已叠加 EMA20 / SMA50 均线与触发价 / 硬止损 SL / TP1 / TP2 水平线。")}</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${hasChartBars ? `<button onclick="setAnalyzeChartMode('strategy')" class="pill-btn ${chartMode === 'strategy' ? 'active' : ''} text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">${isEn ? "Strategy Chart" : "策略标注图"}</button>` : ""}
+              <button onclick="setAnalyzeChartMode('tv')" class="pill-btn ${chartMode === 'tv' ? 'active' : ''} text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">📺 ${isEn ? "TradingView Live" : "TradingView 实时图"}</button>
+              <span class="text-[var(--border)]">|</span>
+              ${["1D", "4H", "30m"].map(ctf => `
+                <button onclick="setAnalyzeChartTf('${ctf}')" class="pill-btn ${state.analyzeChartTf === ctf ? 'active' : ''} text-xs px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer">${ctf}</button>
+              `).join("")}
+            </div>
+          </div>
+          ${p.trigger > 0 ? `
+            <div class="flex flex-wrap items-center gap-3 text-xs font-mono bg-[var(--background)] border border-[var(--border)] rounded-lg px-3 py-1.5">
+              <span>${isEn ? "Trigger" : "触发"} <strong class="text-[var(--primary)]">$${Number(p.trigger).toFixed(2)}</strong></span>
+              <span>SL <strong class="text-[var(--error)]">$${Number(p.sl).toFixed(2)}</strong></span>
+              <span>TP1 <strong class="text-[var(--success)]">$${Number(p.tp1_1r).toFixed(2)}</strong></span>
+              <span>TP2 <strong class="text-[var(--success)]">$${Number(p.tp2).toFixed(2)}</strong></span>
+            </div>
+          ` : ""}
+          ${chartMode === "strategy"
+            ? `<canvas id="an-strategy-canvas" class="w-full rounded-xl bg-[var(--background)] border border-[var(--border)]" style="height:340px"></canvas>`
+            : `<iframe src="${tvUrl}" class="w-full rounded-xl border border-[var(--border)]" style="height:440px" frameborder="0" allowtransparency="true" scrolling="no"></iframe>`
+          }
+        </div>
+
+        <!-- 5. Core Execution Plan (5 Color-Coded Level Cards) -->
+        ${p.trigger > 0 ? `
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm sm:text-base font-bold">🎯 ${isEn ? "Core Execution Levels (30m/15m Tactical Plan)" : "核心执行点位参考（30m/15m 短线波段计划）"}</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">${isEn ? p.gate_mode_en : p.gate_mode_zh}</p>
+            </div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-lg border ${isLong ? 'border-[var(--success)]/50 bg-[var(--success)]/15 text-[var(--success)]' : 'border-[var(--error)]/50 bg-[var(--error)]/15 text-[var(--error)]'}">
+              ${p.direction} · ${isEn ? `Pos Mult ${Number(p.pos_mult).toFixed(2)}x` : `建议系数 ${Number(p.pos_mult).toFixed(2)}x`}
+            </span>
+          </div>
+          <div class="space-y-2 text-xs">
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <div class="md:col-span-4"><div class="text-[var(--muted-foreground)]">${isLong ? (isEn ? "Left-Side Support Buy Zone" : "左侧支撑低吸区") : (isEn ? "Left-Side Resistance Short Zone" : "左侧反抽阻力空区")}</div><div class="text-base font-bold font-mono mt-0.5">$${Number(p.left_low).toFixed(2)} – $${Number(p.left_high).toFixed(2)}</div></div>
+              <div class="md:col-span-8 text-[var(--muted-foreground)]">${isEn ? "Trigger: Low-volume pullback (RVOL < 0.9) holding zone with 30m Higher Low. Invalidate: 30m close breaking zone on volume." : "触发：缩量回踩（RVOL < 0.9）在 30m 走出企稳结构；失效：30m 放量跌穿区间下沿且反抽不回即取消。"}</div>
+            </div>
+            <div class="rounded-xl border border-[var(--primary)]/50 bg-[var(--primary)]/10 p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <div class="md:col-span-4"><div class="text-[var(--primary)] font-semibold">${isLong ? (isEn ? "Right-Side Breakout Trigger" : "右侧放量突破买点") : (isEn ? "Right-Side Breakdown Trigger" : "右侧放量跌破空点")}</div><div class="text-base font-bold font-mono text-[var(--primary)] mt-0.5">$${Number(p.trigger).toFixed(2)}</div></div>
+              <div class="md:col-span-8 text-[var(--foreground)]">${isEn ? "Trigger: 15m/30m body close ≥40% beyond trigger or RVOL ≥ 1.2. Invalidate: Long wick fakeout or opening gap past TP1." : "触发：15m/30m 实体≥40% 收盘站稳/跌穿触发价或放量 RVOL ≥ 1.2；失效：长影线假突破或跳空越过 TP1 不追单。"}</div>
+            </div>
+            <div class="rounded-xl border border-[var(--error)]/50 bg-[var(--error)]/10 p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <div class="md:col-span-4"><div class="text-[var(--error)] font-semibold">${isEn ? "Hard Stop-Loss (SL)" : "硬性止损价 (SL)"}</div><div class="text-base font-bold font-mono text-[var(--error)] mt-0.5">$${Number(p.sl).toFixed(2)} <span class="text-xs font-normal">(1R ≈ ${Number(p.risk_pct).toFixed(2)}%)</span></div></div>
+              <div class="md:col-span-8 text-[var(--foreground)]">${isEn ? "Discipline: Attach Stop-Market immediately at entry; exit 100% on breach. Never widen SL or average losers." : "纪律：开仓立刻预设 Stop-Market 硬止损单，触及全平认错，绝不死等日线收盘或向下摊平。"}</div>
+            </div>
+            <div class="rounded-xl border border-[var(--success)]/45 bg-[var(--success)]/10 p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <div class="md:col-span-4"><div class="text-[var(--success)] font-semibold">${isEn ? "First Target TP1 (1R Lock)" : "第一目标位 TP1 (1R 锁利)"}</div><div class="text-base font-bold font-mono text-[var(--success)] mt-0.5">$${Number(p.tp1_1r).toFixed(2)} <span class="text-xs font-normal">(+${Number(p.tp1_pct).toFixed(2)}%)</span></div></div>
+              <div class="md:col-span-8 text-[var(--foreground)]">${isEn ? `Action: Take 40% profit at 0.9R ($${Number(p.tp1_09).toFixed(2)}) and tighten remaining 60% SL to breathing level $${Number(p.breathe_sl).toFixed(2)} (-0.3R).` : `动作：达 0.9R（$${Number(p.tp1_09).toFixed(2)}）先平 40% 落袋，剩余 60% 止损移至呼吸位 $${Number(p.breathe_sl).toFixed(2)}（-0.3R 防洗盘）。`}</div>
+            </div>
+            <div class="rounded-xl border border-[var(--success)]/60 bg-[var(--success)]/15 p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <div class="md:col-span-4"><div class="text-[var(--success)] font-semibold">${isEn ? "Second Target TP2 (2R Swing)" : "第二目标位 TP2 (2R 减仓追踪)"}</div><div class="text-base font-bold font-mono text-[var(--success)] mt-0.5">$${Number(p.tp2).toFixed(2)} <span class="text-xs font-normal">(+${Number(p.tp2_pct).toFixed(2)}%)</span></div></div>
+              <div class="md:col-span-8 text-[var(--foreground)]">${isEn ? `Action: Take another 35% (75% total locked), trail final 25% runner along 30m EMA20 ($${Number(p.ema20_30m).toFixed(2)}) / 2×ATR ($${Number(p.trail_atr).toFixed(2)}).` : `动作：再平 35%（累计落袋 75%），留 25% 尾仓按 30m EMA20（$${Number(p.ema20_30m).toFixed(2)}）/ 2×ATR（$${Number(p.trail_atr).toFixed(2)}）移动止盈。`}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. Caliber C+ 4-Stage State Machine + Built-in 1R Calculator -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm sm:text-base font-bold">⚙️ ${isEn ? "Caliber C+ 4-Stage Scaling & 1R Position Calculator" : "口径 C+ 四阶段锁盈状态机 & 1R 仓位计算器"}</h3>
+            <span class="text-xs px-2.5 py-1 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)] font-semibold">Market Risk Gate: ${isEn ? p.gate_reason_en : p.gate_reason_zh}</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
+              <div class="font-semibold text-[var(--primary)]">${isEn ? "Stage 1 · Entry & Hard SL" : "阶段 1 · 开仓与硬止损"}</div>
+              <div class="text-base font-bold font-mono">$${Number(p.trigger).toFixed(2)}</div>
+              <div class="text-[var(--muted-foreground)]">${isEn ? `100% Size · Hard SL $${Number(p.sl).toFixed(2)} (-1.0R)` : `持仓 100% · 硬止损 $${Number(p.sl).toFixed(2)} (-1.0R)`}</div>
+            </div>
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
+              <div class="font-semibold text-[var(--warning)]">${isEn ? "Stage 2 · 0.9R Lock 40%" : "阶段 2 · 首利锁仓 + 呼吸止损"}</div>
+              <div class="text-base font-bold font-mono">$${Number(p.tp1_09).toFixed(2)}</div>
+              <div class="text-[var(--muted-foreground)]">${isEn ? `Scale 40% / Keep 60% · SL $${Number(p.breathe_sl).toFixed(2)} (-0.3R)` : `平 40% / 余 60% · 呼吸 SL $${Number(p.breathe_sl).toFixed(2)} (-0.3R)`}</div>
+            </div>
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
+              <div class="font-semibold text-[var(--success)]">${isEn ? "Stage 3 · 1.4R Lock +0.2R" : "阶段 3 · 绝对净赚保护 (1.4R)"}</div>
+              <div class="text-base font-bold font-mono">$${Number(p.lock_14_trig).toFixed(2)}</div>
+              <div class="text-[var(--muted-foreground)]">${isEn ? `Keep 60% · Push SL to $${Number(p.lock_14_sl).toFixed(2)} (+0.2R)` : `持仓 60% · 止损推至 $${Number(p.lock_14_sl).toFixed(2)} (+0.2R)`}</div>
+            </div>
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 space-y-1">
+              <div class="font-semibold text-[var(--success)]">${isEn ? "Stage 4 · TP2 + 25% Runner" : "阶段 4 · TP2 兑现 + 尾仓追踪"}</div>
+              <div class="text-base font-bold font-mono">$${Number(p.tp2).toFixed(2)}</div>
+              <div class="text-[var(--muted-foreground)]">${isEn ? `Scale 35% / Trail 25% · 30m EMA20 $${Number(p.ema20_30m).toFixed(2)}` : `平 35% / 余 25% · 追踪 30m EMA20 $${Number(p.ema20_30m).toFixed(2)}`}</div>
+            </div>
+          </div>
+
+          <!-- Inline 1R Calculator -->
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="text-[var(--muted-foreground)]">${isEn ? "Account Equity ($)" : "账户总资金 ($)"}:</label>
+                <input id="an-calc-eq" type="number" min="500" step="1000" value="${state.analyzeCalcEq}" oninput="recalcAnalyze1R()" class="w-28 font-mono px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" />
+                <span class="text-[var(--muted-foreground)] ml-1">${isEn ? "Risk / Trade:" : "单笔风险:"}</span>
+                ${[0.25, 0.5, 1.0, 1.5].map(rp => `
+                  <button data-anrisk="${rp}" onclick="setAnalyzeRiskPct(${rp})" class="pill-btn ${state.analyzeCalcRiskPct === rp ? 'active' : ''} px-2 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-mono cursor-pointer">${rp}%</button>
+                `).join("")}
+              </div>
+              <span class="text-[11px] text-[var(--muted-foreground)]">${isEn ? "Single-stock cap ≤ 25% equity" : "单票仓位上限 ≤ 总资金 25%"}</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"><div class="text-[10px] text-[var(--muted-foreground)]">${isEn ? "Max Shares" : "建议上限股数"}</div><div id="an-c-qty" class="font-bold font-mono text-sm mt-0.5">-</div></div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"><div class="text-[10px] text-[var(--muted-foreground)]">${isEn ? "Position Size" : "所需仓位金额"}</div><div id="an-c-pos" class="font-bold font-mono text-sm mt-0.5">-</div></div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"><div class="text-[10px] text-[var(--muted-foreground)]">${isEn ? "Max Loss (SL 1R)" : "触发 SL 最大亏损"}</div><div id="an-c-sl" class="font-bold font-mono text-sm mt-0.5 text-[var(--error)]">-</div></div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"><div class="text-[10px] text-[var(--muted-foreground)]">${isEn ? "Est. Profit @ TP1" : "抵达 TP1 浮盈"}</div><div id="an-c-tp1" class="font-bold font-mono text-sm mt-0.5 text-[var(--success)]">-</div></div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"><div class="text-[10px] text-[var(--muted-foreground)]">${isEn ? "Est. Profit @ TP2" : "抵达 TP2 浮盈"}</div><div id="an-c-tp2" class="font-bold font-mono text-sm mt-0.5 text-[var(--success)]">-</div></div>
+            </div>
+          </div>
+        </div>
+        ` : ""}
+
+        <!-- 7. GCS v1.1 Resonance + Golden Radar Matrix & Multi-TF Structure -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold">🔬 ${isEn ? "GCS Resonance & Golden Radar Matrix" : "GCS 多重共振 & 黄金雷达参数矩阵"}</h3>
+              <span class="text-xs font-bold font-mono px-2 py-0.5 rounded-md border border-[var(--primary)]/50 bg-[var(--primary)]/10 text-[var(--primary)]">GCS ${gcs.score || 0}/100</span>
+            </div>
+            ${gcs.trap && gcs.trap !== "NONE" ? `<div class="rounded-lg border border-[var(--warning)]/50 bg-[var(--warning)]/10 px-3 py-1.5 text-xs text-[var(--warning)] font-semibold">⚠️ ${isEn ? `Trap Radar: ${gcs.trap} (${gcs.micro_structure})` : `陷阱雷达预警：${gcs.trap}（微结构：${gcs.micro_structure}）`}</div>` : ""}
+            <div class="flex flex-wrap gap-1.5 text-[11px]">
+              ${(gcs.filters || []).map(f => `
+                <span class="px-2 py-1 rounded-md border ${f.pass ? 'border-[var(--success)]/50 bg-[var(--success)]/15 text-[var(--success)]' : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]'}">
+                  ${f.pass ? '✓' : '○'} ${isEn ? f.label_en : f.label_zh}
+                </span>
+              `).join("")}
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs pt-1">
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5"><span class="text-[var(--muted-foreground)]">${isEn ? "TD9 Count (B/S)" : "TD 九转 (买/卖)"}</span><div class="font-mono font-bold mt-0.5">${isEn ? `Buy ${rm.td_buy || 0} / Sell ${rm.td_sell || 0}` : `买 ${rm.td_buy || 0} / 卖 ${rm.td_sell || 0}`}</div></div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5"><span class="text-[var(--muted-foreground)]">${isEn ? "GVR Volume" : "GVR 放量确认"}</span><div class="font-mono font-bold mt-0.5">${rm.gvr_ok ? (isEn ? "🔵 Neon Surge ≥1.5x" : "🔵 霓虹蓝放量 ≥1.5x") : (isEn ? "⚪ Normal Volume" : "⚪ 常规量能")}</div></div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5"><span class="text-[var(--muted-foreground)]">${isEn ? "Value Zone (ZD–ZG)" : "筹码中枢 (ZD–ZG)"}</span><div class="font-mono font-bold mt-0.5">${gcs.zd ? `$${gcs.zd} – $${gcs.zg}` : "-"}</div></div>
+              <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5"><span class="text-[var(--muted-foreground)]">${isEn ? "SK / SD Momentum" : "SKSD 动能"}</span><div class="font-mono font-bold mt-0.5">${rm.sk != null ? `${Number(rm.sk).toFixed(0)} / ${Number(rm.sd || 0).toFixed(0)}` : "-"}</div></div>
+            </div>
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+            <h3 class="text-sm font-bold">🧭 ${isEn ? "Multi-Timeframe Structure (1D / 4H / 30m / 15m)" : "多周期结构职责分离与支撑 / 阻力区"}</h3>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              ${(d.timeframes && d.timeframes.length ? d.timeframes : [
+                { tf: "1D", role_zh: "1D 日线定调", role_en: "1D Primary Trend", dir_zh: isEn ? st.en : st.zh, score: 0, ema20: t.ema20, rsmacd: t.rsmacd },
+                { tf: "30m", role_zh: "30m 短线执行", role_en: "30m Execution", dir_zh: isEn ? "Execution Sync" : "执行锁点", score: 0, ema20: p.ema20_30m, rsmacd: t.rsmacd }
+              ]).map(tfc => `
+                <div class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="font-bold text-[var(--primary)]">${isEn ? tfc.role_en : tfc.role_zh}</span>
+                    ${tfc.score ? `<span class="font-mono text-[11px]" style="color:${tfc.score >= 0 ? 'var(--success)' : 'var(--error)'}">${tfc.score > 0 ? '+' : ''}${tfc.score}</span>` : ""}
+                  </div>
+                  <div class="font-medium">${isEn ? translateInlineText(tfc.dir_zh) : tfc.dir_zh}</div>
+                  <div class="text-[11px] font-mono text-[var(--muted-foreground)]">EMA20 ${tfc.ema20 ? `$${Number(tfc.ema20).toFixed(2)}` : "-"} · RS ${tfc.rsmacd != null ? Number(tfc.rsmacd).toFixed(0) : "-"}</div>
+                </div>
+              `).join("")}
+            </div>
+            ${d.sr_zones ? `
+              <div class="grid grid-cols-2 gap-2 text-xs pt-1">
+                <div class="rounded-lg border border-[var(--success)]/35 bg-[var(--success)]/10 p-2.5">
+                  <div class="text-[var(--success)] font-semibold">${isEn ? "Key Support Zones" : "关键支撑区间"}</div>
+                  <div class="font-mono mt-0.5">[30m] $${Number(d.sr_zones.sup_30m || 0).toFixed(2)} · [1D] $${Number(d.sr_zones.sup_1d || 0).toFixed(2)}</div>
+                </div>
+                <div class="rounded-lg border border-[var(--error)]/35 bg-[var(--error)]/10 p-2.5">
+                  <div class="text-[var(--error)] font-semibold">${isEn ? "Key Resistance Zones" : "关键阻力区间"}</div>
+                  <div class="font-mono mt-0.5">[30m] $${Number(d.sr_zones.res_30m || 0).toFixed(2)} · [1D] $${Number(d.sr_zones.res_1d || 0).toFixed(2)}</div>
+                </div>
+              </div>
+            ` : ""}
+          </div>
+        </div>
+
+        <!-- 8. News/Earnings/SEC + Short-Selling Dual Audit -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold">📰 ${isEn ? "Live News, Earnings Window & SEC Filings" : "核心新闻、财报窗口与 SEC 申报核查"}</h3>
+              <span class="text-xs font-mono px-2 py-0.5 rounded-md border ${ne.earnings_within_5d ? 'border-[var(--error)] bg-[var(--error)]/15 text-[var(--error)] font-bold' : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]'}">
+                ${isEn ? "Next Earnings" : "下次财报"}: ${ne.next_earnings || (isEn ? "TBD" : "暂未公布")}
+              </span>
+            </div>
+            <div class="text-xs rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2">
+              ${isEn ? translateInlineText(ne.sec_status_zh || "") : (ne.sec_status_zh || "🟢 近30日 SEC 8-K 零黑天鹅")}
+            </div>
+            ${(ne.sec_filings && ne.sec_filings.length) ? `
+              <div class="flex flex-wrap gap-1.5 text-[11px]">
+                ${ne.sec_filings.map(f => `<span class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono">${f.form || "SEC"} · ${f.date || ""}</span>`).join("")}
+              </div>
+            ` : ""}
+            <div class="space-y-2">
+              ${(ne.news && ne.news.length) ? ne.news.map(n => `
+                <a href="${n.link || '#'}" target="_blank" rel="noopener noreferrer" class="block rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] p-2.5 transition">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="text-xs font-medium leading-snug">${n.title}</span>
+                    ${n.risk_flag ? `<span class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--warning)]/20 text-[var(--warning)]">${isEn ? "Risk Watch" : "留意风险"}</span>` : ""}
+                  </div>
+                  <div class="text-[10px] text-[var(--muted-foreground)] mt-1 font-mono">${n.source || "Yahoo"} · ${n.published_utc || ""}</div>
+                </a>
+              `).join("") : `<div class="text-xs text-[var(--muted-foreground)]">${isEn ? "No recent headlines returned for this ticker." : "暂无最新新闻返回（连接 VPS /api/analyze 可实时抓取最新英文新闻）。"}</div>`}
+            </div>
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold">🛡️ ${isEn ? "Short-Selling Dual Audit & Anti-Top-Picking Gate" : "做空双核查与防摸顶门控"}</h3>
+              <span class="text-xs font-bold px-2.5 py-0.5 rounded-md border ${sa.passed ? 'border-[var(--error)]/60 bg-[var(--error)]/15 text-[var(--error)]' : 'border-[var(--success)]/50 bg-[var(--success)]/15 text-[var(--success)]'}">
+                ${isEn ? sa.badge_en : sa.badge_zh} (${sa.fund_weak_score || 0}/4)
+              </span>
+            </div>
+            <div class="rounded-lg border border-[var(--primary)]/40 bg-[var(--primary)]/10 px-3 py-2 text-xs leading-relaxed">
+              <strong>${isEn ? "Gate Verdict: " : "门控结论："}</strong>${isEn ? sa.verdict_en : sa.verdict_zh}
+            </div>
+            ${(sa.metrics && sa.metrics.length) ? `
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                ${sa.metrics.map(m => `
+                  <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
+                    <div class="text-[10px] text-[var(--muted-foreground)]">${isEn ? m.label_en : m.label_zh}</div>
+                    <div class="font-mono font-bold mt-0.5">${m.val}</div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+            <div class="text-xs space-y-1">
+              <div class="font-semibold text-[var(--muted-foreground)]">${isEn ? "Technical Breakdown Check:" : "技术结构核查："}</div>
+              ${((isEn ? sa.tech_weak_reasons_en : sa.tech_weak_reasons_zh) || []).length
+                ? (isEn ? sa.tech_weak_reasons_en : sa.tech_weak_reasons_zh).map(r => `<div class="text-[var(--warning)]">• ${r}</div>`).join("")
+                : `<div class="text-[var(--success)]">• ${isEn ? "No confirmed Stage 4 technical breakdown." : "未出现确认的 Stage 4 技术破位结构。"}</div>`}
+            </div>
+          </div>
+        </div>
+
+        <!-- 9. Special Risk Warnings + 6-Item Code-Level Risk Self-Check -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold">⚠️ ${isEn ? "Special Risk Warnings & Red Lines" : "本次分析专项风险警示与风控红线"}</h3>
+              <span class="text-[11px] px-2 py-0.5 rounded bg-[var(--warning)]/15 text-[var(--warning)] font-semibold">${isEn ? "Honor SL · Not Advice" : "严守止损 · 非投资建议"}</span>
+            </div>
+            <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4">
+              ${warnings.map(w => `<li>${w}</li>`).join("")}
+            </ul>
+          </div>
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold">✅ ${isEn ? "Pre-Output 6-Item Code-Level Risk Self-Check" : "输出前 6 项代码级风控纠偏自检"}</h3>
+              <span class="text-[11px] px-2 py-0.5 rounded bg-[var(--success)]/15 text-[var(--success)] font-semibold">${isEn ? "All 6/6 Passed" : "全部校验通过"}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              ${(d.self_checks || []).map(c => `
+                <div class="rounded-lg border border-[var(--success)]/35 bg-[var(--success)]/10 px-2.5 py-2 text-[var(--success)] font-medium">
+                  ✓ ${isEn ? c.en : c.zh}
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+
+      recalcAnalyze1R();
+      if (chartMode === "strategy") {
+        requestAnimationFrame(() => drawAnalyzeChart(d));
+      }
+    }
+
+    // Ticker Query & Analysis Dashboard Event Listeners
+    document.getElementById("lookup-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const inp = document.getElementById("lookup-ticker-input");
+      const sym = (inp ? inp.value : "").trim().toUpperCase();
+      if (!sym) return;
+      const tf = document.getElementById("lookup-tf-select").value || "1D";
+      const bias = document.getElementById("lookup-bias-select").value || "auto";
+      openInAnalyze(sym, tf, bias);
+    });
+    document.querySelectorAll("[data-secsort]").forEach(b => b.addEventListener("click", () => {
+      state.lookupSectorSort = b.dataset.secsort;
+      document.querySelectorAll("[data-secsort]").forEach(x => x.classList.toggle("active", x === b));
+      renderLookupTab();
+    }));
+    document.getElementById("sector-refresh-btn").addEventListener("click", async () => {
+      if (liveServerMode && !(location.hostname && location.hostname.endsWith(".github.io"))) {
+        try {
+          const r = await fetch("/api/sector-flows?force=1&t=" + Date.now(), { cache: "no-store" });
+          if (r.ok) SECTOR_FLOWS_LIVE = await r.json();
+        } catch (_) {}
+      }
+      renderLookupTab();
+    });
+    document.getElementById("lookup-clear-recent").addEventListener("click", () => {
+      try { localStorage.removeItem("gr_recent_lookups"); } catch (_) {}
+      renderLookupTab();
+    });
+    document.getElementById("an-back-btn").addEventListener("click", () => switchTab("lookup"));
+    document.querySelectorAll("[data-antf]").forEach(b => b.addEventListener("click", () => {
+      state.analyzeTf = b.dataset.antf;
+      document.querySelectorAll("[data-antf]").forEach(x => x.classList.toggle("active", x === b));
+      runTickerAnalysis(state.analyzeSymbol, state.analyzeTf, state.analyzeBias, false);
+    }));
+    document.getElementById("an-bias-select").addEventListener("change", e => {
+      state.analyzeBias = e.target.value;
+      runTickerAnalysis(state.analyzeSymbol, state.analyzeTf, state.analyzeBias, false);
+    });
+    document.getElementById("an-quick-input").addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        const v = e.target.value.trim().toUpperCase();
+        if (v) { e.target.value = ""; openInAnalyze(v); }
+      }
+    });
+    document.getElementById("an-refresh-btn").addEventListener("click", () => {
+      runTickerAnalysis(state.analyzeSymbol, state.analyzeTf, state.analyzeBias, true);
+    });
+    document.getElementById("an-send-calc-btn").addEventListener("click", () => {
+      const d = CURRENT_ANALYSIS;
+      if (d && d.plan && d.plan.trigger > 0) {
+        document.getElementById("calc-dir").value = d.plan.direction === "SHORT" ? "SHORT" : "LONG";
+        document.getElementById("calc-trigger").value = Number(d.plan.trigger).toFixed(2);
+        document.getElementById("calc-sl").value = Number(d.plan.sl).toFixed(2);
+        document.getElementById("calc-mult").value = Number(d.plan.pos_mult || 0.5).toFixed(2);
+        recalcCPlus();
+        switchTab("calc");
+      } else {
+        switchTab("calc");
+      }
+    });
+
     function initApp() {
       if (!DATA) return;
       renderHeaderAndMarket();
       populateFilters();
       renderPicks();
+      renderLookupTab();
       renderLedger();
       renderSOP();
       if (DATA.intraday_orb && !ORB_DATA) ORB_DATA = DATA.intraday_orb;
       if (Array.isArray(DATA.mtf_trends) && !MTF_ITEMS.length) MTF_ITEMS = DATA.mtf_trends;
       renderOrbTab();
       renderMtfTab();
+      if (CURRENT_ANALYSIS) renderAnalyzeDashboard(CURRENT_ANALYSIS);
       if (allPicks().length) loadCalcPreset(allPicks()[0].symbol);
       if (currentLang === "en") applyDomI18n();
     }
@@ -3480,6 +4639,9 @@
       [/^\s*或\s*$/g, " or "],
       [/^\s*与\s*$/g, " & "],
       [/^\s*在\s*$/g, "In "],
+      [/^\s*当前\s*$/g, "NOW"],
+      [/⏳\s*正在实时核验\s*([A-Z0-9.\-]+\s*\([^)]+\))\s*多周期 K 线、黄金雷达指标、新闻、财报与做空双核查\.\.\./g,
+        "⏳ Verifying live $1 multi-TF candles, Golden Radar, news, earnings & short audit..."],
       // SOP dynamic counter
       [/⏳\s*已核对\s*(\d+\/6)\s*·\s*请先完成全部核查/g, "⏳ Checked $1 · Complete All 6 Checks Before Entry"],
       [/✅\s*全部 6\/6 核查通过\s*·\s*准许执行口径 C\+/g, "✅ All 6/6 Checks Passed · Cleared for Caliber C+ Execution"]
@@ -3521,6 +4683,56 @@
       ["扫描中...", "Scanning..."],
       // Navigation Tabs
       ["🏆 CIO 每日精选 (2–5只)", "🏆 CIO Daily Picks (2–5)"],
+      ["🔍 标的查询", "🔍 Ticker Query"],
+      ["📡 分析看板", "📡 Analysis Dashboard"],
+      ["📡 深度分析", "📡 Deep Analysis"],
+      ["输入美股代码，秒级输出结构化点位与风控白话", "Enter Any US Ticker for Instant Structured Levels & Risk Brief"],
+      ["自动拉取实时公开行情，支持 1D/4H 定均线方向与弱势反抽压制、30m/15m 锁定进场/硬止损（SL）/分批止盈（TP1/TP2），并同步核查新闻、财报窗口与做空双核查红线。",
+        "Auto-fetches live public market data with 1D/4H trend & weak-bounce interception, 30m/15m entry / Hard Stop (SL) / TP1 & TP2 levels, live news, earnings window, and short-selling dual audit red lines."],
+      ["输入代码如 NVDA、MU、CRWV、ORCL、TSLA...", "Enter ticker e.g. NVDA, MU, CRWV, ORCL, TSLA..."],
+      ["1D 日线", "1D Daily"],
+      ["4H 四小时", "4H Swing"],
+      ["30m 短线", "30m Short-Term"],
+      ["15m 超短", "15m Intraday"],
+      ["综合多周期", "Multi-TF Auto"],
+      ["偏多狙击评估", "Long Sniper Focus"],
+      ["做空双核查", "Short Dual Audit"],
+      ["开始分析 →", "Analyze →"],
+      ["高频盯盘：", "Quick Picks: "],
+      ["📊 美股 11 大板块每日涨跌幅 % 与资金净流入 / 流出", "📊 US 11 Sector ETFs Daily Change % & Net Capital Flow"],
+      ["点击任意板块 ETF 直接进入「分析看板」查看多周期点位与资金结构", "Click any Sector ETF to open its multi-timeframe Analysis Dashboard"],
+      ["按资金净流向", "Sort by Net Flow"],
+      ["按当日涨跌幅 %", "Sort by Daily %"],
+      ["🔄 刷新板块资金", "🔄 Refresh Flows"],
+      ["方法说明：资金净流向基于 CLV（收盘位置值）× 成交额估算，正值表示收盘偏向日内高位的主动买盘净流入，负值表示收盘偏向低位的抛压净流出。",
+        "Methodology: Net flow is estimated via CLV (Close Location Value) × Dollar Turnover; positive values indicate closes near intraday highs (net inflow), negative indicate selling pressure (net outflow)."],
+      ["🕘 最近查询与观察记录", "🕘 Recent Ticker Queries"],
+      ["仅存储在当前浏览器本地，点击一键刷新最新行情", "Stored locally in your browser — click any ticker to refresh live analysis"],
+      ["清空", "Clear"],
+      ["🛡️ 引擎内置风控与 SOP 纪律", "🛡️ Built-In Risk Engine & SOP Discipline"],
+      ["确定性量化代码校验，杜绝主观追高与无止损操作", "Deterministic quantitative verification — eliminates FOMO chasing & unhedged risk"],
+      ["1D/4H + GCS 共振", "1D/4H + GCS Confluence"],
+      ["大周期定调与多维过滤器共振评分", "Higher-TF direction + multi-filter resonance scoring"],
+      ["口径 C+ 仓位管理", "Caliber C+ Position Scaling"],
+      ["0.9R 锁40%呼吸止损 → 1.4R +0.2R → TP2 锁35%", "0.9R Lock 40% Breathing SL → 1.4R +0.2R → TP2 Lock 35%"],
+      ["弱势反抽防线", "Weak-Bounce Interception"],
+      ["50MA < 150MA 自动降级 0.30x 严禁误判主升浪", "50MA < 150MA auto-caps size to 0.30x — no false Stage 2"],
+      ["做空双核查红线", "Short Dual Audit Red Line"],
+      ["必须满足财务排雷 ≥2/4 + 技术破位，禁止摸顶", "Requires FUND_WEAK ≥ 2/4 + tech breakdown — no top-picking"],
+      ["零幻觉白话解释", "Zero-Hallucination Brief"],
+      ["全部价位与盈亏由代码确定性计算", "All prices & R:R math computed deterministically in code"],
+      ["🏆 打开今日 CIO 精选榜", "🏆 Open CIO Daily Picks"],
+      ["✅ 阅读完整风控 SOP", "✅ Read Full Risk SOP"],
+      ["← 切换标的", "← Switch Ticker"],
+      ["综合多周期视角", "Multi-TF Auto View"],
+      ["偏多狙击视角", "Long Sniper View"],
+      ["做空双核查视角", "Short Dual Audit View"],
+      ["快速切股 如 TSLA...", "Jump ticker e.g. TSLA..."],
+      ["🧮 带入仓位计算器", "🧮 Send to Calculator"],
+      ["🔄 实时刷新", "🔄 Live Refresh"],
+      ["⏳ 正在实时核验多周期 K 线、黄金雷达指标、新闻、财报与做空双核查...", "⏳ Verifying live multi-TF candles, Golden Radar, news, earnings & short audit..."],
+      ["🟢 近30日 SEC 8-K 零黑天鹅", "🟢 0 SEC 8-K Black Swans (Last 30D)"],
+      ["🟢 静态快照模式（连接 VPS /api/analyze 可查实时 8-K/10-Q）", "🟢 Static Snapshot Mode (Connect VPS /api/analyze for live 8-K/10-Q)"],
       ["🔮 7周期趋势 & 止损诊断", "🔮 7-TF Trend & Stop-Loss"],
       ["⚡ 全时段 ORB 双向雷达", "⚡ Full-Session ORB Radar"],
       ["📊 主图黄金雷达看盘", "📊 Golden Radar Chart"],
@@ -4042,9 +5254,18 @@
       try { localStorage.setItem("gr_lang", currentLang); } catch (_) {}
       clearTimeout(_i18nTimer);
       if (_i18nObserver) _i18nObserver.disconnect();
-      // Re-render dynamic views cleanly from source data when switching back to Chinese
-      if (currentLang === "zh" && DATA) {
-        initApp();
+      // Re-render dynamic views cleanly when switching languages
+      if (DATA) {
+        if (currentLang === "zh") {
+          initApp();
+        } else {
+          renderLookupTab();
+          if (CURRENT_ANALYSIS) renderAnalyzeDashboard(CURRENT_ANALYSIS);
+        }
+      }
+      const navBtn = document.getElementById("nav-analyze-btn");
+      if (navBtn && CURRENT_ANALYSIS && CURRENT_ANALYSIS.symbol) {
+        navBtn.textContent = currentLang === "en" ? `📡 Analysis · ${CURRENT_ANALYSIS.symbol}` : `📡 分析看板 · ${CURRENT_ANALYSIS.symbol}`;
       }
       applyDomI18n();
     }

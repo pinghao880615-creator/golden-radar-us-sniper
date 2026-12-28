@@ -864,6 +864,13 @@ def fetch_realtime_quotes_batch(symbols, max_workers=10):
     return quotes
 
 
+def fetch_live_quotes(symbols, max_workers=10):
+    """Standardized live quotes wrapper returning {'quotes': {sym: {...}}, 'source': 'MOOMOO_LV3'|'YAHOO'}."""
+    quotes = fetch_realtime_quotes_batch(symbols, max_workers=max_workers)
+    src = "MOOMOO_LV3" if any(q.get("source") == "MOOMOO_LV3" for q in quotes.values()) else "YAHOO"
+    return {"quotes": quotes, "source": src}
+
+
 def fetch_yahoo_kline_bars(symbol, range_str="5d", interval="5m", include_prepost=False):
     pre = "true" if include_prepost else "false"
     url = (

@@ -1547,7 +1547,30 @@ def main():
         "ledger": ledger_summary,
         "intraday_orb": intraday_orb,
         "mtf_trends": mtf_trends,
+        "sector_etf_flows": {},
+        "quick_analyses": {},
     }
+    try:
+        import ticker_analyzer as _ta
+        output["sector_etf_flows"] = _ta.fetch_sector_etf_flows(force=True)
+        q_syms = list(dict.fromkeys(
+            ["NVDA", "MU", "CRWV", "ORCL", "AMD", "SMCI", "TSLA", "PLTR", "AAPL", "AVGO", "SPY", "QQQ"]
+            + [p["symbol"] for p in elite_picks[:5]]
+        ))[:15]
+        qa = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as _qex:
+            _qfuts = {_qex.submit(_ta.analyze_ticker_full, s, "1D", "auto", risk_gate): s for s in q_syms}
+            for _f in concurrent.futures.as_completed(_qfuts):
+                _s = _qfuts[_f]
+                try:
+                    _r = _f.result()
+                    if _r and not _r.get("error"):
+                        qa[_s] = _r
+                except Exception:
+                    pass
+        output["quick_analyses"] = qa
+    except Exception as _e:
+        print(f"[Scanner] ticker_analyzer snapshot skipped: {_e}")
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     out_path = os.path.join(base_dir, "live_scan_data.json")
