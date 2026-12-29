@@ -994,7 +994,9 @@ def run_empirical_playbook_backtest(daily_data, slow_turtles, rsi_fn, build_plan
                 if abs(c - trigger) / c * 100.0 > 3.5:
                     trigger = round(c * (1.008 if direction == "LONG" else 0.992), 2)
 
-                plan = build_plan_fn(direction, c, trigger, raw_sl, atr14, None, None, "YELLOW", False)
+                plan = build_plan_fn(direction, c, trigger, raw_sl, atr14, None, None, "YELLOW", False, bars=bars[:i + 1])
+                if plan["tp1_pct"] < 3.5 or plan.get("rr_tp1", 1.1) < 1.05:
+                    continue
                 sl = plan["sl"]
                 tp1 = plan["tp1"]
                 breathe_sl = plan["breathe_sl"]
@@ -1262,11 +1264,19 @@ def cio_evaluate_pick(
     elif event_radar:
         evidence_points.append(f"事件排雷: {event_radar['summary']}")
 
-    # P1: Hard High-Profitability & Real Empirical Backtest Expectancy Gate (TP1 >= 4.0% / TP2 >= 8.0%)
-    if plan["tp1_pct"] < 4.0 or plan["tp2_pct"] < 8.0:
-        return False, f"P1 PROFIT_GATE: TP1({plan['tp1_pct']}%) < 4.0% 或 TP2({plan['tp2_pct']}%) < 8.0% 蚊子腿拦截", None
-    if pick.get("atr_pct") is not None and pick["atr_pct"] < 2.5:
-        return False, f"P1 ELASTICITY_GATE: 日均波动 ATR({pick['atr_pct']}%) < 2.5% 弹性不足拦截", None
+    # P1: Honest Uninflated Structural Space & Reachability Gate (宁缺毋滥：只选真实结构空间>=3.5%的真大肉，绝不虚标！)
+    atr_p = pick.get("atr_pct")
+    if plan["tp1_pct"] < 3.5 or plan["tp2_pct"] < 6.5:
+        return False, f"P1 STRUCTURAL_ROOM_GATE: 真实结构目标 TP1(+{plan['tp1_pct']}%) < 3.5% 或 TP2(+{plan['tp2_pct']}%) < 6.5%（阻力太近/波幅不足，宁缺毋滥拦截）", None
+    if plan.get("rr_tp1", 1.1) < 1.05:
+        return False, f"P1 RR_GATE: 真实结构盈亏比 ({plan.get('rr_tp1')}R) < 1.05R，风险回报不足拦截", None
+    if atr_p is not None and atr_p > 0:
+        if atr_p < 2.2:
+            return False, f"P1 ELASTICITY_GATE: 日均波动 ATR({atr_p}%) < 2.2% 弹性不足拦截", None
+        if plan["tp1_pct"] > atr_p * 2.2:
+            return False, f"P1 REACHABILITY_GATE: TP1(+{plan['tp1_pct']}%) 超过 2.2×ATR({atr_p}%)，拒绝脱离波动规律的虚高目标", None
+    if plan.get("tp1_basis_zh"):
+        evidence_points.append(f"TP1 真实结构依据: {plan['tp1_basis_zh']} (真实盈亏比 {plan.get('rr_tp1', '-')}R · {plan.get('atr_mult_tp1', '-')}×ATR)")
 
     pb_n = (pb_bt_stats or {}).get("trades", 0)
     pb_wr = (pb_bt_stats or {}).get("win_rate", 0.0)

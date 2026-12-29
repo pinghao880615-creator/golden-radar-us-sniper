@@ -603,18 +603,26 @@ def _build_stop_ladders(price, tfs, ctx):
     sl2_s = round(max(sl2_s, sl1_s + 0.05), 2)
     sl3_s = round(max(sl3_s, sl2_s + 0.05), 2)
 
-    # Big-Meat TP1/TP2 anchored on daily ATR elasticity (eliminates 0.5%-1.8% mosquito-leg targets!)
+    # 100% Honest Structural TP1/TP2 anchored on 4H/1D swings & real daily ATR (ZERO artificial percentage floor!)
     tf1d = tfs.get("1D") or {}
-    daily_atr = tf1d.get("atr14") or (price * 0.032)
-    daily_atr_pct = round((daily_atr / price) * 100.0, 2) if price > 0 else 3.2
-    big_meat_ok = bool(daily_atr_pct >= 2.5)
+    daily_atr = tf1d.get("atr14") or (price * 0.022)
+    daily_atr_pct = round((daily_atr / price) * 100.0, 2) if price > 0 else 2.2
 
-    tp1_cap = min(price * 0.095, max(price * 0.042, 2.2 * daily_atr))
-    tp2_cap = min(price * 0.180, max(price * 0.085, 3.8 * daily_atr))
-    s_tp1_dist = max(price * 0.042, min(tp1_cap, max(1.45 * daily_atr, 2.2 * (sl2_s - price))))
-    s_tp2_dist = max(price * 0.085, min(tp2_cap, max(2.60 * daily_atr, 1.95 * s_tp1_dist)))
-    short_tp_1 = round(max(0.01, price - s_tp1_dist), 2)
-    short_tp_2 = round(max(0.01, price - s_tp2_dist), 2)
+    # SHORT honest TP1: nearest realistic structural support (4H/1D swing low or 1.25x daily ATR, capped at 1.8x ATR)
+    s_cands = []
+    if tf4h.get("swing_low") and tf4h["swing_low"] < price * 0.985:
+        s_cands.append((tf4h["swing_low"], "4H结构前低"))
+    if tf1d.get("swing_low") and tf1d["swing_low"] < price * 0.98:
+        s_cands.append((tf1d["swing_low"], "1D波段前低"))
+    s_valid = [x for x in s_cands if 0.75 * daily_atr <= (price - x[0]) <= 1.85 * daily_atr]
+    if s_valid:
+        short_tp_1, s_tp1_basis = max(s_valid, key=lambda x: x[0])
+    else:
+        short_tp_1 = max(0.01, price - 1.25 * daily_atr)
+        s_tp1_basis = "1.25×日ATR真实波幅"
+    short_tp_1 = round(max(0.01, short_tp_1), 2)
+    s_tp1_dist = max(0.01, price - short_tp_1)
+    short_tp_2 = round(max(0.01, price - min(3.2 * daily_atr, max(1.75 * s_tp1_dist, 2.35 * daily_atr))), 2)
 
     # --- LONG STOP LADDER (防止买涨被破位深套: SL1 > SL2 > SL3, 全部 < price) ---
     l1_cands = []
@@ -661,10 +669,21 @@ def _build_stop_ladders(price, tfs, ctx):
     sl2_l = round(max(0.01, min(sl2_l, sl1_l - 0.05)), 2)
     sl3_l = round(max(0.01, min(sl3_l, sl2_l - 0.05)), 2)
 
-    l_tp1_dist = max(price * 0.042, min(tp1_cap, max(1.45 * daily_atr, 2.2 * (price - sl2_l))))
-    l_tp2_dist = max(price * 0.085, min(tp2_cap, max(2.60 * daily_atr, 1.95 * l_tp1_dist)))
-    long_tp_1 = round(price + l_tp1_dist, 2)
-    long_tp_2 = round(price + l_tp2_dist, 2)
+    # LONG honest TP1: nearest realistic structural resistance (4H/1D swing high or 1.25x daily ATR, capped at 1.8x ATR)
+    l_cands = []
+    if tf4h.get("swing_high") and tf4h["swing_high"] > price * 1.015:
+        l_cands.append((tf4h["swing_high"], "4H结构前高"))
+    if tf1d.get("swing_high") and tf1d["swing_high"] > price * 1.02:
+        l_cands.append((tf1d["swing_high"], "1D波段前高"))
+    l_valid = [x for x in l_cands if 0.75 * daily_atr <= (x[0] - price) <= 1.85 * daily_atr]
+    if l_valid:
+        long_tp_1, l_tp1_basis = min(l_valid, key=lambda x: x[0])
+    else:
+        long_tp_1 = price + 1.25 * daily_atr
+        l_tp1_basis = "1.25×日ATR真实波幅"
+    long_tp_1 = round(long_tp_1, 2)
+    l_tp1_dist = max(0.01, long_tp_1 - price)
+    long_tp_2 = round(price + min(3.2 * daily_atr, max(1.75 * l_tp1_dist, 2.35 * daily_atr)), 2)
 
     def pct(a, b):
         return round(abs(a - b) / price * 100.0, 2) if price > 0 else 0.0
@@ -675,6 +694,8 @@ def _build_stop_ladders(price, tfs, ctx):
     l_tp2_pct = pct(long_tp_2, price)
     s_rr1 = round(s_tp1_pct / max(0.2, pct(sl2_s, price)), 1)
     l_rr1 = round(l_tp1_pct / max(0.2, pct(sl2_l, price)), 1)
+    s_big_meat_ok = bool(s_tp1_pct >= 3.5 and daily_atr_pct >= 2.2)
+    l_big_meat_ok = bool(l_tp1_pct >= 3.5 and daily_atr_pct >= 2.2)
 
     return {
         "SHORT": {
@@ -685,9 +706,10 @@ def _build_stop_ladders(price, tfs, ctx):
             "tp2": max(0.01, short_tp_2),
             "tp1_pct": s_tp1_pct,
             "tp2_pct": s_tp2_pct,
+            "tp1_basis_zh": s_tp1_basis,
             "rr_tp1": s_rr1,
             "daily_atr_pct": daily_atr_pct,
-            "big_meat_ok": big_meat_ok,
+            "big_meat_ok": s_big_meat_ok,
         },
         "LONG": {
             "sl1": {"price": sl1_l, "pct": pct(sl1_l, price), "label": "紧止损 (超短线)", "reason": sl1_l_lbl},
@@ -697,9 +719,10 @@ def _build_stop_ladders(price, tfs, ctx):
             "tp2": long_tp_2,
             "tp1_pct": l_tp1_pct,
             "tp2_pct": l_tp2_pct,
+            "tp1_basis_zh": l_tp1_basis,
             "rr_tp1": l_rr1,
             "daily_atr_pct": daily_atr_pct,
-            "big_meat_ok": big_meat_ok,
+            "big_meat_ok": l_big_meat_ok,
         },
     }
 
@@ -1381,9 +1404,9 @@ def format_mtf_telegram(res, pos=None):
         ext_line = f"🌙 夜盘参考: <code>${lq['overnight_price']:.2f}</code>\n"
 
     bm_note = (
-        f"🥩 大肉弹性达标 (1D ATR <code>{st_l.get('daily_atr_pct', 0)}%</code>)"
-        if st_l.get("big_meat_ok", True)
-        else f"⚠️ <b>低弹性提示</b> (1D ATR 仅 <code>{st_l.get('daily_atr_pct', 0)}%</code>，空间偏小非大肉股)"
+        f"🥩 真实大肉空间达标 (1D ATR <code>{st_l.get('daily_atr_pct', 0)}%</code> · 真实结构 TP1 ≥ 3.5%)"
+        if (st_l.get("big_meat_ok") or st_s.get("big_meat_ok"))
+        else f"⚠️ <b>真实空间不足提示</b> (1D ATR 仅 <code>{st_l.get('daily_atr_pct', 0)}%</code>，结构目标不足 3.5%，如实展示不虚标)"
     )
 
     return (
@@ -1403,12 +1426,12 @@ def format_mtf_telegram(res, pos=None):
         f"  • SL1 紧止损: <code>${st_s['sl1']['price']:.2f}</code> (+{st_s['sl1']['pct']}% · {st_s['sl1'].get('adr_grade','')})\n"
         f"  • SL2 防洗盘: <code>${st_s['sl2']['price']:.2f}</code> (+{st_s['sl2']['pct']}% · {st_s['sl2'].get('adr_grade','')})\n"
         f"  • SL3 反转底线: <code>${st_s['sl3']['price']:.2f}</code> (+{st_s['sl3']['pct']}%)\n"
-        f"  • 🎯 大肉目标: TP1 <code>${st_s['tp1']:.2f}</code> (+{st_s.get('tp1_pct', 0)}%) | TP2 <code>${st_s['tp2']:.2f}</code> (+{st_s.get('tp2_pct', 0)}%)\n"
+        f"  • 🎯 真实结构目标: TP1 <code>${st_s['tp1']:.2f}</code> (+{st_s.get('tp1_pct', 0)}% · {st_s.get('tp1_basis_zh','')}) | TP2 <code>${st_s['tp2']:.2f}</code> (+{st_s.get('tp2_pct', 0)}%)\n"
         f"\n📈 <b>若做多(买涨)防破位检查：</b> {l_rev['badge']} ({l_rev['risk_score']}/100)\n"
         f"  • SL1 紧止损: <code>${st_l['sl1']['price']:.2f}</code> (-{st_l['sl1']['pct']}% · {st_l['sl1'].get('adr_grade','')})\n"
         f"  • SL2 防洗盘: <code>${st_l['sl2']['price']:.2f}</code> (-{st_l['sl2']['pct']}% · {st_l['sl2'].get('adr_grade','')})\n"
         f"  • SL3 破位底线: <code>${st_l['sl3']['price']:.2f}</code> (-{st_l['sl3']['pct']}%)\n"
-        f"  • 🎯 大肉目标: TP1 <code>${st_l['tp1']:.2f}</code> (+{st_l.get('tp1_pct', 0)}%) | TP2 <code>${st_l['tp2']:.2f}</code> (+{st_l.get('tp2_pct', 0)}%)"
+        f"  • 🎯 真实结构目标: TP1 <code>${st_l['tp1']:.2f}</code> (+{st_l.get('tp1_pct', 0)}% · {st_l.get('tp1_basis_zh','')}) | TP2 <code>${st_l['tp2']:.2f}</code> (+{st_l.get('tp2_pct', 0)}%)"
     )
 
 

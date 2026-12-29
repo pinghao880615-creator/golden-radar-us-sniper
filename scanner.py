@@ -632,22 +632,90 @@ def check_earnings_within_5d(fund):
     return (-1 <= diff_days <= 7), dt_str
 
 
-def build_c_plus_plan(direction, price, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_high_vol):
-    """Build Swing >=4.8%-8%+ Big-Meat 口径 C+ Pro execution levels (noise-resistant stop + >=4.8% TP1 / >=9% TP2)."""
-    # Noise-resistant swing 1R: 3.6% - 6.2% (>= 1.15 * ATR14) so normal 15m noise doesn't sweep SL
-    # Guarantees TP1 (1.35R) is ALWAYS >= +4.86% ~ +8.37% and TP2 (2.50R) is ALWAYS >= +9.0% ~ +15.5%
-    min_r = max(trigger * 0.036, (atr14 or trigger * 0.036) * 1.15)
-    max_r = trigger * 0.062
+def build_c_plus_plan(
+    direction, price, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_high_vol,
+    bars=None, opt_info=None,
+):
+    """
+    Build 100% honest, zero-inflation, structure-anchored 口径 C+ Pro execution levels.
+    NEVER fabricates or artificially floors TP1% — every target is anchored to real chart
+    resistance/support (20D/60D swing, Bollinger Band, Options Call/Put Wall) and bounded
+    by realistic 1.85x ATR(14) reach. Picks whose honest TP1 < 3.5% are rejected by P1 gate!
+    """
+    atr = atr14 if (atr14 and atr14 > 0) else (trigger * 0.025)
+    # Real structural stop-loss: anchored on raw_sl (Key Box / recent swing) within [0.85*ATR, 1.75*ATR]
+    min_r = max(trigger * 0.015, atr * 0.85)
+    max_r = min(trigger * 0.065, max(min_r, atr * 1.75))
+
+    # Extract real structural chart levels from strictly causal past bars (zero lookahead)
+    hi20 = lo20 = hi60 = lo60 = bb_up = bb_lo = None
+    if bars and len(bars) >= 20:
+        w20 = bars[-20:]
+        hi20 = max(b["h"] for b in w20)
+        lo20 = min(b["l"] for b in w20)
+        c20 = [b["c"] for b in w20]
+        m20 = sum(c20) / len(c20)
+        sd20 = math.sqrt(sum((x - m20) ** 2 for x in c20) / len(c20))
+        bb_up = m20 + 2.0 * sd20
+        bb_lo = max(0.01, m20 - 2.0 * sd20)
+        w60 = bars[-min(60, len(bars)):]
+        hi60 = max(b["h"] for b in w60)
+        lo60 = min(b["l"] for b in w60)
+
+    call_wall = (opt_info or {}).get("call_wall")
+    put_wall = (opt_info or {}).get("put_wall")
+    max_tp1_reach = 1.85 * atr   # Honest 2-5 trading day volatility reach cap (never fantasy-inflated!)
+    max_tp2_reach = 3.30 * atr
 
     if direction == "LONG":
         dist = abs(trigger - raw_sl)
         r_val = max(min_r, min(max(dist, min_r), max_r))
         sl = round(trigger - r_val, 2)
-        tp1 = round(trigger + 1.35 * r_val, 2)       # >= +4.86% - 8.37% Big-Meat first target (lock 40%)
+
+        # Honest overhead structural targets strictly above trigger
+        cands = []
+        if call_wall and call_wall > trigger * 1.012:
+            cands.append((call_wall * 0.995, f"期权 Call Wall 阻力 (${call_wall:.2f})", f"Options Call Wall (${call_wall:.2f})"))
+        if hi20 and hi20 > trigger * 1.015:
+            cands.append((hi20, f"20日波段前高阻力 (${hi20:.2f})", f"20D Swing High (${hi20:.2f})"))
+        if bb_up and bb_up > trigger * 1.015:
+            cands.append((bb_up, f"布林带上轨 2σ (${bb_up:.2f})", f"20D BB Upper (${bb_up:.2f})"))
+        if hi60 and hi60 > trigger * 1.025:
+            cands.append((hi60, f"60日结构前高 (${hi60:.2f})", f"60D Structural High (${hi60:.2f})"))
+
+        # Respect nearest real resistance if within realistic ATR reach; never shoot past an overhead wall!
+        near_cands = [x for x in cands if (x[0] - trigger) <= max_tp1_reach]
+        if near_cands:
+            # Prefer a barrier that still allows >= 0.85*ATR room; if Call Wall is very close, respect it honestly!
+            cw_near = [x for x in near_cands if "Call Wall" in x[1]]
+            if cw_near:
+                tp1_raw, tp1_basis_zh, tp1_basis_en = cw_near[0]
+            else:
+                roomy = [x for x in near_cands if (x[0] - trigger) >= 0.95 * atr]
+                chosen = min(roomy, key=lambda x: x[0]) if roomy else min(near_cands, key=lambda x: x[0])
+                tp1_raw, tp1_basis_zh, tp1_basis_en = chosen
+        else:
+            # Blue-sky breakout above 20D/60D highs or distant resistance -> realistic 1.35x ATR(14) expansion
+            tp1_raw = trigger + 1.35 * atr
+            tp1_basis_zh = f"上方无近端阻力 · 1.35×ATR14 真实波幅 (ATR=${atr:.2f})"
+            tp1_basis_en = f"Clear overhead room · 1.35×ATR14 expansion (ATR=${atr:.2f})"
+
+        tp1 = round(tp1_raw, 2)
+        tp1_dist = max(0.01, tp1 - trigger)
+
+        # Honest TP2: next higher 60D structural resistance or 2.55x ATR14 (capped at 3.3x ATR14)
+        tp2_raw = trigger + min(max_tp2_reach, max(tp1_dist * 1.75, 2.55 * atr))
+        tp2_basis_zh = f"2.55×ATR14 主升波段延伸"
+        tp2_basis_en = f"2.55×ATR14 swing extension"
+        if hi60 and (hi60 - trigger) >= tp1_dist * 1.35 and (hi60 - trigger) <= max_tp2_reach:
+            tp2_raw = hi60
+            tp2_basis_zh = f"60日大箱体前高 (${hi60:.2f})"
+            tp2_basis_en = f"60D Major High (${hi60:.2f})"
+        tp2 = round(tp2_raw, 2)
+
         breathe_sl = round(trigger - 0.25 * r_val, 2)
-        lock_trig = round(trigger + 1.75 * r_val, 2)
-        lock_sl = round(trigger + 0.35 * r_val, 2)
-        tp2 = round(trigger + 2.50 * r_val, 2)       # >= +9.0% - 15.5% main swing target (lock 35%)
+        lock_trig = round(trigger + max(1.40 * r_val, tp1_dist * 1.20), 2)
+        lock_sl = round(trigger + 0.25 * r_val, 2)
         left_low = round(sl * 1.005, 2)
         left_high = round(min(price, trigger) * 0.996, 2)
         if left_low > left_high:
@@ -656,19 +724,56 @@ def build_c_plus_plan(direction, price, trigger, raw_sl, atr14, ema20_30m, atr_3
         dist = abs(raw_sl - trigger)
         r_val = max(min_r, min(max(dist, min_r), max_r))
         sl = round(trigger + r_val, 2)
-        tp1 = round(trigger - 1.35 * r_val, 2)       # >= +4.86% - 8.37% Big-Meat first target (lock 40%)
+
+        cands = []
+        if put_wall and put_wall < trigger * 0.988:
+            cands.append((put_wall * 1.005, f"期权 Put Wall 支撑 (${put_wall:.2f})", f"Options Put Wall (${put_wall:.2f})"))
+        if lo20 and lo20 < trigger * 0.985:
+            cands.append((lo20, f"20日波段前低支撑 (${lo20:.2f})", f"20D Swing Low (${lo20:.2f})"))
+        if bb_lo and bb_lo < trigger * 0.985:
+            cands.append((bb_lo, f"布林带下轨 2σ (${bb_lo:.2f})", f"20D BB Lower (${bb_lo:.2f})"))
+        if lo60 and lo60 < trigger * 0.975:
+            cands.append((lo60, f"60日结构前低 (${lo60:.2f})", f"60D Structural Low (${lo60:.2f})"))
+
+        near_cands = [x for x in cands if (trigger - x[0]) <= max_tp1_reach]
+        if near_cands:
+            pw_near = [x for x in near_cands if "Put Wall" in x[1]]
+            if pw_near:
+                tp1_raw, tp1_basis_zh, tp1_basis_en = pw_near[0]
+            else:
+                roomy = [x for x in near_cands if (trigger - x[0]) >= 0.95 * atr]
+                chosen = max(roomy, key=lambda x: x[0]) if roomy else max(near_cands, key=lambda x: x[0])
+                tp1_raw, tp1_basis_zh, tp1_basis_en = chosen
+        else:
+            tp1_raw = max(0.01, trigger - 1.35 * atr)
+            tp1_basis_zh = f"下方无近端支撑 · 1.35×ATR14 真实跌势波幅 (ATR=${atr:.2f})"
+            tp1_basis_en = f"Clear downside room · 1.35×ATR14 drop (ATR=${atr:.2f})"
+
+        tp1 = round(max(0.01, tp1_raw), 2)
+        tp1_dist = max(0.01, trigger - tp1)
+
+        tp2_raw = max(0.01, trigger - min(max_tp2_reach, max(tp1_dist * 1.75, 2.55 * atr)))
+        tp2_basis_zh = f"2.55×ATR14 主跌波段延伸"
+        tp2_basis_en = f"2.55×ATR14 downside extension"
+        if lo60 and (trigger - lo60) >= tp1_dist * 1.35 and (trigger - lo60) <= max_tp2_reach:
+            tp2_raw = lo60
+            tp2_basis_zh = f"60日大箱体前低 (${lo60:.2f})"
+            tp2_basis_en = f"60D Major Low (${lo60:.2f})"
+        tp2 = round(max(0.01, tp2_raw), 2)
+
         breathe_sl = round(trigger + 0.25 * r_val, 2)
-        lock_trig = round(trigger - 1.75 * r_val, 2)
-        lock_sl = round(trigger - 0.35 * r_val, 2)
-        tp2 = round(trigger - 2.50 * r_val, 2)       # >= +9.0% - 15.5% main swing target (lock 35%)
+        lock_trig = round(max(0.01, trigger - max(1.40 * r_val, tp1_dist * 1.20)), 2)
+        lock_sl = round(max(0.01, trigger - 0.25 * r_val), 2)
         left_low = round(max(price, trigger) * 1.004, 2)
         left_high = round(sl * 0.995, 2)
         if left_low > left_high:
             left_low, left_high = round(trigger * 1.005, 2), round(sl, 2)
 
-    risk_pct = round((r_val / trigger) * 100, 2)
-    tp1_pct = round((1.35 * r_val / trigger) * 100, 2)
-    tp2_pct = round((2.50 * r_val / trigger) * 100, 2)
+    risk_pct = round((r_val / trigger) * 100, 2) if trigger > 0 else 0.0
+    tp1_pct = round((abs(tp1 - trigger) / trigger) * 100, 2) if trigger > 0 else 0.0
+    tp2_pct = round((abs(tp2 - trigger) / trigger) * 100, 2) if trigger > 0 else 0.0
+    rr_tp1 = round(abs(tp1 - trigger) / r_val, 2) if r_val > 0 else 0.0
+    atr_mult_tp1 = round(abs(tp1 - trigger) / atr, 2) if atr > 0 else 0.0
 
     # Market Risk Gate Dynamic Position Sizing Multiplier
     if risk_gate == "RED":
@@ -685,11 +790,17 @@ def build_c_plus_plan(direction, price, trigger, raw_sl, atr14, ema20_30m, atr_3
         "risk_pct": risk_pct,
         "tp1": tp1,
         "tp1_pct": tp1_pct,
+        "tp1_basis_zh": tp1_basis_zh,
+        "tp1_basis_en": tp1_basis_en,
+        "rr_tp1": rr_tp1,
+        "atr_mult_tp1": atr_mult_tp1,
         "breathe_sl": breathe_sl,
         "lock_trig": lock_trig,
         "lock_sl": lock_sl,
         "tp2": tp2,
         "tp2_pct": tp2_pct,
+        "tp2_basis_zh": tp2_basis_zh,
+        "tp2_basis_en": tp2_basis_en,
         "pos_mult": pos_mult,
         "ema20_30m": round(ema20_30m, 2) if ema20_30m else None,
         "atr_30m": round(atr_30m, 2) if atr_30m else None,
@@ -1288,23 +1399,26 @@ def main():
         if dev_pct > 3.5:
             trigger = round(c * (1.008 if direction == "LONG" else 0.992), 2)
 
-        plan = build_c_plus_plan(direction, c, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_hv)
+        plan = build_c_plus_plan(
+            direction, c, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_hv,
+            bars=bars, opt_info=opt_map.get(sym),
+        )
 
-        # Plain Chinese beginner guide
+        # Plain Chinese beginner guide (explicitly cites real structural TP1 basis — zero hype!)
         if direction == "LONG":
             plain = (
-                f"{sym} 目前处于 {stage}，在大盘偏弱时逆势守住 50 日均线上方。"
+                f"{sym} 目前处于 {stage}，日均波动 ATR={round((atr14/c)*100,2)}%。"
                 f"不要盲目追买：等价格放量站稳 ${plan['trigger']:.2f}（15m 实体站稳或放量 RVOL≥1.2）再轻仓进场（当前大盘建议 {plan['pos_mult']}x 仓位）；"
-                f"跌破 ${plan['sl']:.2f} 必须果断止损认错。涨到 ${plan['tp1']:.2f} 先卖 40% 落袋，并把止损缩到 ${plan['breathe_sl']:.2f} 防毛刺洗盘；"
-                f"涨到 ${plan['lock_trig']:.2f} 后止损推到 ${plan['lock_sl']:.2f} 锁定净赚，${plan['tp2']:.2f} 再卖 35%，留 25% 跟着 30m 均线吃大波段。"
+                f"跌破 ${plan['sl']:.2f} 必须果断止损认错。第一目标 TP1 ${plan['tp1']:.2f}（+{plan['tp1_pct']}% · 依据：{plan['tp1_basis_zh']}）先卖 40% 落袋，并把止损缩到 ${plan['breathe_sl']:.2f} 防毛刺洗盘；"
+                f"涨到 ${plan['lock_trig']:.2f} 后止损推到 ${plan['lock_sl']:.2f} 锁定净赚，TP2 ${plan['tp2']:.2f}（+{plan['tp2_pct']}% · {plan['tp2_basis_zh']}）再卖 35%，留 25% 跟着 30m 均线吃大波段。"
             )
         else:
             fw_txt = "、".join(fw_reasons[:2]) if fw_reasons else "财务结构偏弱"
             plain = (
-                f"{sym} 同时满足「财务排雷（{fw_txt}）+ 技术面 {stage} 受 50MA 压制」双核查。"
+                f"{sym} 同时满足「财务排雷（{fw_txt}）+ 技术面 {stage} 受 50MA 压制」双核查，日均波动 ATR={round((atr14/c)*100,2)}%。"
                 f"不要在暴跌后盲目追空：等价格有效跌破 ${plan['trigger']:.2f}（放量或 15m 收盘跌穿）再顺势轻仓做空（建议 {plan['pos_mult']}x 仓位）；"
-                f"若反抽涨破 ${plan['sl']:.2f} 立刻止损离场。跌到 ${plan['tp1']:.2f} 先平 40% 落袋，止损下移至 ${plan['breathe_sl']:.2f} 给行情留呼吸空间；"
-                f"跌破 ${plan['lock_trig']:.2f} 后止损推至 ${plan['lock_sl']:.2f} 锁死盈利，${plan['tp2']:.2f} 再平 35%，尾仓 25% 追踪 30m 均线吃满主跌浪。"
+                f"若反抽涨破 ${plan['sl']:.2f} 立刻止损离场。第一目标 TP1 ${plan['tp1']:.2f}（+{plan['tp1_pct']}% · 依据：{plan['tp1_basis_zh']}）先平 40% 落袋，止损下移至 ${plan['breathe_sl']:.2f}；"
+                f"跌破 ${plan['lock_trig']:.2f} 后止损推至 ${plan['lock_sl']:.2f} 锁死盈利，TP2 ${plan['tp2']:.2f}（+{plan['tp2_pct']}% · {plan['tp2_basis_zh']}）再平 35%，尾仓 25% 追踪 30m 均线吃满主跌浪。"
             )
 
         # Last 65 daily bars for interactive canvas chart

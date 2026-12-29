@@ -489,43 +489,73 @@ def analyze_ticker_full(symbol, timeframe="1D", bias="auto", risk_gate="YELLOW")
 
     is_high_vol = bool(atr14_pct >= 3.8 or sym in ("NVDA", "TSLA", "MU", "AMD", "SMCI", "CRWV", "PLTR", "COIN", "MSTR"))
 
+    # Honest 1D swing & Bollinger structure for uninflated TP1/TP2 (ZERO artificial percentage floor!)
+    hi20_1d = max(b["h"] for b in bars_1d[-20:]) if len(bars_1d) >= 20 else None
+    lo20_1d = min(b["l"] for b in bars_1d[-20:]) if len(bars_1d) >= 20 else None
+    hi60_1d = max(b["h"] for b in bars_1d[-60:]) if len(bars_1d) >= 20 else None
+    lo60_1d = min(b["l"] for b in bars_1d[-60:]) if len(bars_1d) >= 20 else None
+    max_tp1_reach = 1.85 * atr14_1d
+    max_tp2_reach = 3.25 * atr14_1d
+
     if eff_dir == "LONG":
         left_lo = round(max(0.01, min(price * 0.985, max(sw_low_30, price - 0.85 * atr14_1d))), 2)
         left_hi = round(max(left_lo + 0.05, min(price * 0.996, left_lo + 0.35 * atr14_1d)), 2)
         trigger_cand = max(
-            price * 1.012,
-            min(price * 1.045, max(ema20_1d, sw_high_30, tf_30m.get("key_buy_high") or 0)),
+            price * 1.008,
+            min(price * 1.035, max(ema20_1d, sw_high_30, tf_30m.get("key_buy_high") or 0)),
         )
         trigger = round(trigger_cand, 2)
-        raw_sl = round(min(left_lo - 0.35 * atr30, trigger - max(1.15 * atr14_1d, trigger * 0.036)), 2)
-        raw_sl = max(0.01, min(raw_sl, round(trigger * 0.964, 2)))
+        raw_sl = round(min(left_lo - 0.35 * atr30, trigger - 0.90 * atr14_1d), 2)
+        raw_sl = max(round(trigger - 1.75 * atr14_1d, 2), min(raw_sl, round(trigger - 0.75 * atr14_1d, 2)))
+        raw_sl = max(0.01, raw_sl)
         r_dist = max(0.05, trigger - raw_sl)
         risk_pct = round((r_dist / trigger) * 100.0, 2)
-        tp1_09 = round(trigger + max(1.15 * r_dist, trigger * 0.042), 2)
-        tp1_1r = round(trigger + max(1.30 * r_dist, trigger * 0.048), 2)
+
+        # Anchor TP1 to real nearest 20D/60D high within realistic 1.85x ATR14 reach
+        res_cands = [v for v in (hi20_1d, hi60_1d) if v and 0.90 * atr14_1d <= (v - trigger) <= max_tp1_reach]
+        if res_cands:
+            tp1_1r = round(min(res_cands), 2)
+            tp1_basis_zh = f"锚定真实前高阻力 (${tp1_1r:.2f})"
+            tp1_basis_en = f"Anchored to real swing high (${tp1_1r:.2f})"
+        else:
+            tp1_1r = round(trigger + min(max_tp1_reach, 1.35 * atr14_1d), 2)
+            tp1_basis_zh = f"锚定 1.35×日ATR 真实波幅 (ATR=${atr14_1d:.2f})"
+            tp1_basis_en = f"Anchored to 1.35×Daily ATR (${atr14_1d:.2f})"
+        tp1_dist = max(0.05, tp1_1r - trigger)
+        tp1_09 = round(trigger + 0.90 * tp1_dist, 2)
         breathe_sl = round(trigger - 0.25 * r_dist, 2)
-        lock_14_trig = round(trigger + 1.65 * r_dist, 2)
-        lock_14_sl = round(trigger + 0.30 * r_dist, 2)
-        tp2 = round(trigger + max(2.40 * r_dist, trigger * 0.090), 2)
+        lock_14_trig = round(trigger + max(1.40 * r_dist, 1.20 * tp1_dist), 2)
+        lock_14_sl = round(trigger + 0.25 * r_dist, 2)
+        tp2 = round(trigger + min(max_tp2_reach, max(1.75 * tp1_dist, 2.45 * atr14_1d)), 2)
         trail_atr = round(price - 2.0 * atr30, 2)
     else:
         left_hi = round(max(price * 1.015, min(sw_high_30, price + 0.85 * atr14_1d)), 2)
         left_lo = round(min(left_hi - 0.05, max(price * 1.004, left_hi - 0.35 * atr14_1d)), 2)
         trigger_cand = min(
-            price * 0.988,
-            max(price * 0.955, min(ema20_1d, sw_low_30)),
+            price * 0.992,
+            max(price * 0.965, min(ema20_1d, sw_low_30)),
         )
         trigger = round(max(0.01, trigger_cand), 2)
-        raw_sl = round(max(left_hi + 0.35 * atr30, trigger + max(1.15 * atr14_1d, trigger * 0.036)), 2)
-        raw_sl = max(raw_sl, round(trigger * 1.036, 2))
+        raw_sl = round(max(left_hi + 0.35 * atr30, trigger + 0.90 * atr14_1d), 2)
+        raw_sl = min(round(trigger + 1.75 * atr14_1d, 2), max(raw_sl, round(trigger + 0.75 * atr14_1d, 2)))
         r_dist = max(0.05, raw_sl - trigger)
         risk_pct = round((r_dist / trigger) * 100.0, 2)
-        tp1_09 = round(max(0.01, trigger - max(1.15 * r_dist, trigger * 0.042)), 2)
-        tp1_1r = round(max(0.01, trigger - max(1.30 * r_dist, trigger * 0.048)), 2)
+
+        sup_cands = [v for v in (lo20_1d, lo60_1d) if v and 0.90 * atr14_1d <= (trigger - v) <= max_tp1_reach]
+        if sup_cands:
+            tp1_1r = round(max(0.01, max(sup_cands)), 2)
+            tp1_basis_zh = f"锚定真实前低支撑 (${tp1_1r:.2f})"
+            tp1_basis_en = f"Anchored to real swing low (${tp1_1r:.2f})"
+        else:
+            tp1_1r = round(max(0.01, trigger - min(max_tp1_reach, 1.35 * atr14_1d)), 2)
+            tp1_basis_zh = f"锚定 1.35×日ATR 真实波幅 (ATR=${atr14_1d:.2f})"
+            tp1_basis_en = f"Anchored to 1.35×Daily ATR (${atr14_1d:.2f})"
+        tp1_dist = max(0.05, trigger - tp1_1r)
+        tp1_09 = round(max(0.01, trigger - 0.90 * tp1_dist), 2)
         breathe_sl = round(trigger + 0.25 * r_dist, 2)
-        lock_14_trig = round(max(0.01, trigger - 1.65 * r_dist), 2)
-        lock_14_sl = round(max(0.01, trigger - 0.30 * r_dist), 2)
-        tp2 = round(max(0.01, trigger - max(2.40 * r_dist, trigger * 0.090)), 2)
+        lock_14_trig = round(max(0.01, trigger - max(1.40 * r_dist, 1.20 * tp1_dist)), 2)
+        lock_14_sl = round(max(0.01, trigger - 0.25 * r_dist), 2)
+        tp2 = round(max(0.01, trigger - min(max_tp2_reach, max(1.75 * tp1_dist, 2.45 * atr14_1d))), 2)
         trail_atr = round(price + 2.0 * atr30, 2)
 
     # Dynamic Market Risk Gate + weak bounce multiplier
@@ -765,6 +795,10 @@ def analyze_ticker_full(symbol, timeframe="1D", bias="auto", risk_gate="YELLOW")
             "tp1_09": tp1_09,
             "tp1_1r": tp1_1r,
             "tp1_pct": round(abs(tp1_1r / trigger - 1.0) * 100.0, 2),
+            "tp1_basis_zh": tp1_basis_zh,
+            "tp1_basis_en": tp1_basis_en,
+            "rr_tp1": round(abs(tp1_1r - trigger) / max(0.01, r_dist), 2),
+            "big_meat_ok": bool(round(abs(tp1_1r / trigger - 1.0) * 100.0, 2) >= 3.5 and atr14_pct >= 2.2),
             "breathe_sl": breathe_sl,
             "lock_14_trig": lock_14_trig,
             "lock_14_sl": lock_14_sl,

@@ -939,11 +939,11 @@
       const qb = document.getElementById("quality-banner");
       const eliteCnt = (DATA.elite_picks || []).length;
       if (qb) {
-        qb.innerHTML = `🏆 <strong class="text-[var(--foreground)]">15-Skill CIO 每日严选模式（强制真大肉 TP1 ≥ 4.8%–8%+ · 日均波动 ATR≥2.6% · 彻底剔除 1–2% 蚊子腿）：</strong>今日从 ${DATA.universe_count} 只美股经「P0 SEC 8-K/财报否决 + P1 跨市场门控 + 四维结构(VCP/OBV/AVWAP) + 期权链 GEX/MaxPain + 反向DCF安全边际 + PIT Alpha 排名」严选出 <strong class="text-[var(--primary)]">${eliteCnt} 只核心精英标的</strong>（候补池：${DATA.longs.length} 多 / ${DATA.shorts.length} 空，同板块上限 2 只，宁缺毋滥）。`;
+        qb.innerHTML = `🏆 <strong class="text-[var(--foreground)]">15-Skill CIO 每日严选模式（真实结构空间 TP1 ≥ 3.5%–5%+ · 锚定前高/布林/期权墙 · 宁缺毋滥绝不虚标）：</strong>今日从 ${DATA.universe_count} 只美股经「P0 SEC 8-K/财报否决 + P1 真实阻力空间与1年因果回测门控 + 四维结构(VCP/OBV/AVWAP) + 期权链 GEX/Call Wall + 反向DCF安全边际 + PIT Alpha」严选出 <strong class="text-[var(--primary)]">${eliteCnt} 只核心精英标的</strong>（候补池：${DATA.longs.length} 多 / ${DATA.shorts.length} 空，阻力太近或空间不足 3.5% 一律宁缺毋滥拦截）。`;
       }
       const grid = document.getElementById("picks-grid");
       if (!list.length) {
-        grid.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-[var(--muted-foreground)] bg-[var(--card)] rounded-xl border border-[var(--border)]">当前筛选条件下暂无符合高胜率与真大肉 TP1≥4.8% 门槛的标的，请切换方向或耐心空仓观望。</div>`;
+        grid.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-[var(--muted-foreground)] bg-[var(--card)] rounded-xl border border-[var(--border)]">当前市场暂无同时满足黄金雷达指标与「真实结构空间 TP1≥3.5%」的标的——系统坚持宁缺毋滥、绝不虚标回报率，请耐心空仓观望。</div>`;
         return;
       }
 
@@ -1078,11 +1078,14 @@
               </div>
             </div>
 
-            <!-- C+ Breath & Tail Strip -->
-            <div class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] flex flex-wrap gap-x-3 gap-y-1 font-mono">
-              <span>呼吸SL(-0.25R): <strong class="text-[var(--foreground)]">$${p.plan.breathe_sl.toFixed(2)}</strong></span>
-              <span>1.65R锁稳赚(+0.3R): <strong class="text-[var(--foreground)]">$${p.plan.lock_sl.toFixed(2)}</strong></span>
-              <span>25%尾仓: <strong class="text-[var(--foreground)]">30m EMA20${p.plan.ema20_30m ? ' ($'+p.plan.ema20_30m.toFixed(2)+')' : ''}</strong></span>
+            <!-- C+ Breath & Tail Strip + Honest Structural TP1 Proof -->
+            <div class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)] space-y-1">
+              ${p.plan.tp1_basis_zh ? `<div class="text-[11px]"><strong class="text-[var(--foreground)]">📐 TP1 真实依据：</strong>${p.plan.tp1_basis_zh}${p.plan.rr_tp1 ? ` · <span class="font-mono text-[var(--success)]">真实盈亏比 ${p.plan.rr_tp1}R (${p.plan.atr_mult_tp1 || '-'}×ATR)</span>` : ''}</div>` : ''}
+              <div class="flex flex-wrap gap-x-3 gap-y-1 font-mono">
+                <span>呼吸SL(-0.25R): <strong class="text-[var(--foreground)]">$${p.plan.breathe_sl.toFixed(2)}</strong></span>
+                <span>推稳赚(+0.25R): <strong class="text-[var(--foreground)]">$${p.plan.lock_sl.toFixed(2)}</strong></span>
+                <span>25%尾仓: <strong class="text-[var(--foreground)]">30m EMA20${p.plan.ema20_30m ? ' ($'+p.plan.ema20_30m.toFixed(2)+')' : ''}</strong></span>
+              </div>
             </div>
 
             <!-- Plain Chinese Guide -->
@@ -2837,7 +2840,7 @@
           <div class="lg:col-span-6 rounded-xl border border-[var(--border)] p-3.5 bg-[var(--background)] space-y-2.5">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <span class="text-xs font-bold">${side === "SHORT" ? "🛡️ 做空(买跌) 三级精准止损阶梯（含 1×ADR 质检）" : "🛡️ 做多(买涨) 三级精准止损阶梯（含 1×ADR 质检）"}</span>
-              <span class="text-[11px] font-mono" style="color:var(--success)">🎯 大肉 TP1 $${st.tp1.toFixed(2)} (+${Number(st.tp1_pct || (item.price ? Math.abs(st.tp1 - item.price)/item.price*100 : 0)).toFixed(1)}%) · TP2 $${st.tp2.toFixed(2)} (+${Number(st.tp2_pct || (item.price ? Math.abs(st.tp2 - item.price)/item.price*100 : 0)).toFixed(1)}%)${st.big_meat_ok === false ? ' · <span style="color:var(--warning)">⚠️低弹性</span>' : ''}</span>
+              <span class="text-[11px] font-mono" style="color:${st.big_meat_ok === false ? 'var(--warning)' : 'var(--success)'}">🎯 真实结构 TP1 $${st.tp1.toFixed(2)} (+${Number(st.tp1_pct || (item.price ? Math.abs(st.tp1 - item.price)/item.price*100 : 0)).toFixed(1)}%${st.tp1_basis_zh ? ` · ${st.tp1_basis_zh}` : ''}) · TP2 $${st.tp2.toFixed(2)} (+${Number(st.tp2_pct || (item.price ? Math.abs(st.tp2 - item.price)/item.price*100 : 0)).toFixed(1)}%)${st.big_meat_ok === false ? ' · ⚠️空间<3.5%非大肉' : ''}</span>
             </div>
             <div class="space-y-2 text-xs">
               ${[
@@ -3175,14 +3178,15 @@
       const rDist = Math.max(0.05, Math.abs(trigger - sl));
       const riskPct = trigger > 0 ? +((rDist / trigger) * 100).toFixed(2) : 4.5;
       const mult = effDir === "LONG" ? 1 : -1;
-      const tp1_09 = trigger ? +(trigger + mult * Math.max(1.15 * rDist, trigger * 0.042)).toFixed(2) : 0;
-      const tp1_1r = trigger ? +(trigger + mult * Math.max(1.30 * rDist, trigger * 0.048)).toFixed(2) : 0;
+      const tp1_1r = Number((pick && pick.plan && pick.plan.tp1) || (trigger ? +(trigger + mult * Math.min(1.85 * atr14, 1.35 * atr14)).toFixed(2) : 0));
+      const tp1Dist = Math.max(0.05, Math.abs(tp1_1r - trigger));
+      const tp1_09 = trigger ? +(trigger + mult * 0.90 * tp1Dist).toFixed(2) : 0;
       const breathe_sl = trigger ? +(trigger - mult * 0.25 * rDist).toFixed(2) : 0;
-      const lock_14_trig = trigger ? +(trigger + mult * 1.65 * rDist).toFixed(2) : 0;
-      const lock_14_sl = trigger ? +(trigger + mult * 0.30 * rDist).toFixed(2) : 0;
-      const tp2 = trigger ? +(trigger + mult * Math.max(2.40 * rDist, trigger * 0.090)).toFixed(2) : 0;
-      const tp1Pct = trigger > 0 ? +(Math.abs(tp1_1r - trigger) / trigger * 100).toFixed(2) : 4.8;
-      const tp2Pct = trigger > 0 ? +(Math.abs(tp2 - trigger) / trigger * 100).toFixed(2) : 9.0;
+      const lock_14_trig = trigger ? +(trigger + mult * Math.max(1.40 * rDist, 1.20 * tp1Dist)).toFixed(2) : 0;
+      const lock_14_sl = trigger ? +(trigger + mult * 0.25 * rDist).toFixed(2) : 0;
+      const tp2 = Number((pick && pick.plan && pick.plan.tp2) || (trigger ? +(trigger + mult * Math.min(3.25 * atr14, Math.max(1.75 * tp1Dist, 2.45 * atr14))).toFixed(2) : 0));
+      const tp1Pct = trigger > 0 ? +(Math.abs(tp1_1r - trigger) / trigger * 100).toFixed(2) : 0;
+      const tp2Pct = trigger > 0 ? +(Math.abs(tp2 - trigger) / trigger * 100).toFixed(2) : 0;
       const weakBounce = Boolean(price > 0 && ma50 < ma150);
       const hasStaticMetrics = Boolean(price > 0);
       const fhNews = (fhExtra && fhExtra.news) || [];
@@ -3725,9 +3729,16 @@
               <div class="md:col-span-4"><div class="text-[var(--error)] font-semibold">${isEn ? "Hard Stop-Loss (SL)" : "硬性止损价 (SL)"}</div><div class="text-base font-bold font-mono text-[var(--error)] mt-0.5">$${Number(p.sl).toFixed(2)} <span class="text-xs font-normal">(1R ≈ ${Number(p.risk_pct).toFixed(2)}%)</span></div></div>
               <div class="md:col-span-8 text-[var(--foreground)]">${isEn ? "Discipline: Attach Stop-Market immediately at entry; exit 100% on breach. Never widen SL or average losers." : "纪律：开仓立刻预设 Stop-Market 硬止损单，触及全平认错，绝不死等日线收盘或向下摊平。"}</div>
             </div>
-            <div class="rounded-xl border border-[var(--success)]/45 bg-[var(--success)]/10 p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
-              <div class="md:col-span-4"><div class="text-[var(--success)] font-semibold">${isEn ? "First Target TP1 (1R Lock)" : "第一目标位 TP1 (1R 锁利)"}</div><div class="text-base font-bold font-mono text-[var(--success)] mt-0.5">$${Number(p.tp1_1r).toFixed(2)} <span class="text-xs font-normal">(+${Number(p.tp1_pct).toFixed(2)}%)</span></div></div>
-              <div class="md:col-span-8 text-[var(--foreground)]">${isEn ? `Action: Take 40% profit at 0.9R ($${Number(p.tp1_09).toFixed(2)}) and tighten remaining 60% SL to breathing level $${Number(p.breathe_sl).toFixed(2)} (-0.3R).` : `动作：达 0.9R（$${Number(p.tp1_09).toFixed(2)}）先平 40% 落袋，剩余 60% 止损移至呼吸位 $${Number(p.breathe_sl).toFixed(2)}（-0.3R 防洗盘）。`}</div>
+            <div class="rounded-xl border ${p.big_meat_ok === false ? 'border-[var(--warning)]/55 bg-[var(--warning)]/10' : 'border-[var(--success)]/45 bg-[var(--success)]/10'} p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+              <div class="md:col-span-4">
+                <div class="${p.big_meat_ok === false ? 'text-[var(--warning)]' : 'text-[var(--success)]'} font-semibold">${isEn ? "First Target TP1 (Real Structure)" : "第一目标位 TP1 (真实结构位)"}</div>
+                <div class="text-base font-bold font-mono ${p.big_meat_ok === false ? 'text-[var(--warning)]' : 'text-[var(--success)]'} mt-0.5">$${Number(p.tp1_1r).toFixed(2)} <span class="text-xs font-normal">(+${Number(p.tp1_pct).toFixed(2)}%)</span></div>
+                ${(p.tp1_basis_zh || p.tp1_basis_en) ? `<div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">📐 ${isEn ? (p.tp1_basis_en || p.tp1_basis_zh) : p.tp1_basis_zh}</div>` : ''}
+              </div>
+              <div class="md:col-span-8 text-[var(--foreground)]">
+                ${p.big_meat_ok === false ? `<div class="text-xs font-semibold mb-1" style="color:var(--warning)">⚠️ ${isEn ? `Real structural room is only +${Number(p.tp1_pct).toFixed(2)}% (< 3.5% Big-Meat threshold) — shown honestly without inflation. Avoid forcing a swing trade here.` : `真实结构空间仅 +${Number(p.tp1_pct).toFixed(2)}%（低于 3.5% 大肉门槛）—— 系统按真实阻力与 ATR 如实展示，绝不虚标，建议观望或换高弹性标的。`}</div>` : ''}
+                ${isEn ? `Action: Take 40% profit at 0.9×TP1 ($${Number(p.tp1_09).toFixed(2)}) and tighten remaining 60% SL to breathing level $${Number(p.breathe_sl).toFixed(2)} (-0.25R).` : `动作：达 0.9×TP1（$${Number(p.tp1_09).toFixed(2)}）先平 40% 落袋，剩余 60% 止损移至呼吸位 $${Number(p.breathe_sl).toFixed(2)}（-0.25R 防洗盘）。`}
+              </div>
             </div>
             <div class="rounded-xl border border-[var(--success)]/60 bg-[var(--success)]/15 p-3 grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
               <div class="md:col-span-4"><div class="text-[var(--success)] font-semibold">${isEn ? "Second Target TP2 (2R Swing)" : "第二目标位 TP2 (2R 减仓追踪)"}</div><div class="text-base font-bold font-mono text-[var(--success)] mt-0.5">$${Number(p.tp2).toFixed(2)} <span class="text-xs font-normal">(+${Number(p.tp2_pct).toFixed(2)}%)</span></div></div>
@@ -4578,37 +4589,58 @@
 
       const effDir = bias === "short" ? "SHORT" : (bias === "long" ? "LONG" : (shortPass ? "SHORT" : "LONG"));
       const isLong = effDir === "LONG";
-      let leftLo, leftHi, trigger, sl, tp1_09, tp1_1r, breatheSl, lock14Trig, lock14Sl, tp2, trailAtr;
+      let leftLo, leftHi, trigger, sl, tp1_09, tp1_1r, breatheSl, lock14Trig, lock14Sl, tp2, trailAtr, tp1BasisZh, tp1BasisEn;
+      const maxTp1Reach = 1.85 * atr14;
+      const maxTp2Reach = 3.25 * atr14;
       if (isLong) {
         leftLo = +Math.max(0.01, Math.min(price * 0.985, Math.max(lo30, price - 0.85 * atr14))).toFixed(2);
         leftHi = +Math.max(leftLo + 0.05, Math.min(price * 0.996, leftLo + 0.35 * atr14)).toFixed(2);
-        trigger = +Math.max(price * 1.012, Math.min(price * 1.045, Math.max(ema20, hi30))).toFixed(2);
-        sl = +Math.max(0.01, Math.min(leftLo - 0.35 * atr30, trigger - Math.max(1.15 * atr14, trigger * 0.036), trigger * 0.964)).toFixed(2);
+        trigger = +Math.max(price * 1.008, Math.min(price * 1.035, Math.max(ema20, hi30))).toFixed(2);
+        sl = +Math.max(0.01, Math.max(trigger - 1.75 * atr14, Math.min(leftLo - 0.35 * atr30, trigger - 0.90 * atr14, trigger - 0.75 * atr14))).toFixed(2);
         const r = Math.max(0.05, trigger - sl);
-        tp1_09 = +(trigger + Math.max(1.15 * r, trigger * 0.042)).toFixed(2);
-        tp1_1r = +(trigger + Math.max(1.30 * r, trigger * 0.048)).toFixed(2);
+        if (bbHi && (bbHi - trigger) >= 0.85 * atr14 && (bbHi - trigger) <= maxTp1Reach) {
+          tp1_1r = +bbHi.toFixed(2);
+          tp1BasisZh = `布林带上轨 2σ 真实阻力 ($${tp1_1r.toFixed(2)})`;
+          tp1BasisEn = `20D BB Upper Resistance ($${tp1_1r.toFixed(2)})`;
+        } else {
+          tp1_1r = +(trigger + Math.min(maxTp1Reach, 1.35 * atr14)).toFixed(2);
+          tp1BasisZh = `1.35×日ATR 真实波幅 (ATR=$${atr14.toFixed(2)})`;
+          tp1BasisEn = `1.35×Daily ATR expansion (ATR=$${atr14.toFixed(2)})`;
+        }
+        const tp1Dist = Math.max(0.05, tp1_1r - trigger);
+        tp1_09 = +(trigger + 0.90 * tp1Dist).toFixed(2);
         breatheSl = +(trigger - 0.25 * r).toFixed(2);
-        lock14Trig = +(trigger + 1.65 * r).toFixed(2);
-        lock14Sl = +(trigger + 0.30 * r).toFixed(2);
-        tp2 = +(trigger + Math.max(2.40 * r, trigger * 0.090)).toFixed(2);
+        lock14Trig = +(trigger + Math.max(1.40 * r, 1.20 * tp1Dist)).toFixed(2);
+        lock14Sl = +(trigger + 0.25 * r).toFixed(2);
+        tp2 = +(trigger + Math.min(maxTp2Reach, Math.max(1.75 * tp1Dist, 2.45 * atr14))).toFixed(2);
         trailAtr = +(price - 2.0 * atr30).toFixed(2);
       } else {
         leftHi = +Math.max(price * 1.015, Math.min(hi30, price + 0.85 * atr14)).toFixed(2);
         leftLo = +Math.min(leftHi - 0.05, Math.max(price * 1.004, leftHi - 0.35 * atr14)).toFixed(2);
-        trigger = +Math.max(0.01, Math.min(price * 0.988, Math.max(price * 0.955, Math.min(ema20, lo30)))).toFixed(2);
-        sl = +Math.max(leftHi + 0.35 * atr30, trigger + Math.max(1.15 * atr14, trigger * 0.036), trigger * 1.036).toFixed(2);
+        trigger = +Math.max(0.01, Math.min(price * 0.992, Math.max(price * 0.965, Math.min(ema20, lo30)))).toFixed(2);
+        sl = +Math.min(trigger + 1.75 * atr14, Math.max(leftHi + 0.35 * atr30, trigger + 0.90 * atr14, trigger + 0.75 * atr14)).toFixed(2);
         const r = Math.max(0.05, sl - trigger);
-        tp1_09 = +Math.max(0.01, trigger - Math.max(1.15 * r, trigger * 0.042)).toFixed(2);
-        tp1_1r = +Math.max(0.01, trigger - Math.max(1.30 * r, trigger * 0.048)).toFixed(2);
+        if (bbLo && (trigger - bbLo) >= 0.85 * atr14 && (trigger - bbLo) <= maxTp1Reach) {
+          tp1_1r = +Math.max(0.01, bbLo).toFixed(2);
+          tp1BasisZh = `布林带下轨 2σ 真实支撑 ($${tp1_1r.toFixed(2)})`;
+          tp1BasisEn = `20D BB Lower Support ($${tp1_1r.toFixed(2)})`;
+        } else {
+          tp1_1r = +Math.max(0.01, trigger - Math.min(maxTp1Reach, 1.35 * atr14)).toFixed(2);
+          tp1BasisZh = `1.35×日ATR 真实波幅 (ATR=$${atr14.toFixed(2)})`;
+          tp1BasisEn = `1.35×Daily ATR drop (ATR=$${atr14.toFixed(2)})`;
+        }
+        const tp1Dist = Math.max(0.05, trigger - tp1_1r);
+        tp1_09 = +Math.max(0.01, trigger - 0.90 * tp1Dist).toFixed(2);
         breatheSl = +(trigger + 0.25 * r).toFixed(2);
-        lock14Trig = +Math.max(0.01, trigger - 1.65 * r).toFixed(2);
-        lock14Sl = +Math.max(0.01, trigger - 0.30 * r).toFixed(2);
-        tp2 = +Math.max(0.01, trigger - Math.max(2.40 * r, trigger * 0.090)).toFixed(2);
+        lock14Trig = +Math.max(0.01, trigger - Math.max(1.40 * r, 1.20 * tp1Dist)).toFixed(2);
+        lock14Sl = +Math.max(0.01, trigger - 0.25 * r).toFixed(2);
+        tp2 = +Math.max(0.01, trigger - Math.min(maxTp2Reach, Math.max(1.75 * tp1Dist, 2.45 * atr14))).toFixed(2);
         trailAtr = +(price + 2.0 * atr30).toFixed(2);
       }
-      const riskPct = trigger > 0 ? +((Math.abs(trigger - sl) / trigger) * 100).toFixed(2) : 4.5;
-      const tp1Pct = trigger > 0 ? +((Math.abs(tp1_1r - trigger) / trigger) * 100).toFixed(2) : 4.8;
-      const tp2Pct = trigger > 0 ? +((Math.abs(tp2 - trigger) / trigger) * 100).toFixed(2) : 9.0;
+      const riskPct = trigger > 0 ? +((Math.abs(trigger - sl) / trigger) * 100).toFixed(2) : 0;
+      const tp1Pct = trigger > 0 ? +((Math.abs(tp1_1r - trigger) / trigger) * 100).toFixed(2) : 0;
+      const tp2Pct = trigger > 0 ? +((Math.abs(tp2 - trigger) / trigger) * 100).toFixed(2) : 0;
+      const bigMeatOk = Boolean(tp1Pct >= 3.5 && atrPct >= 2.2);
       const riskGate = (DATA && DATA.market && DATA.market.risk_gate) || "YELLOW";
       const posMult = (weakBounce && isLong) ? 0.30 : ((!isLong && !shortPass) ? 0.25 : (riskGate === "RED" ? (isLong ? 0.30 : 0.60) : (riskGate === "YELLOW" ? 0.60 : 0.85)));
 
@@ -4653,7 +4685,8 @@
         ],
         plan: {
           direction: effDir, left_low: leftLo, left_high: leftHi, trigger, sl, risk_pct: riskPct,
-          tp1_09, tp1_1r, tp1_pct: tp1Pct, breathe_sl: breatheSl, lock_14_trig: lock14Trig, lock_14_sl: lock14Sl,
+          tp1_09, tp1_1r, tp1_pct: tp1Pct, tp1_basis_zh: tp1BasisZh, tp1_basis_en: tp1BasisEn, big_meat_ok: bigMeatOk,
+          breathe_sl: breatheSl, lock_14_trig: lock14Trig, lock_14_sl: lock14Sl,
           tp2, tp2_pct: tp2Pct, ema20_30m, trail_atr: trailAtr, pos_mult: posMult,
           gate_mode: (weakBounce && isLong) ? "OBSERVE_ONLY" : "ACTIVE",
           gate_mode_zh: (weakBounce && isLong) ? "弱势反抽仅观察 (OBSERVE_ONLY)" : "实时多周期口径 C+ 计划",
@@ -5643,6 +5676,27 @@
       ["禁止盲目摸顶", "No Blind Top-Picking"],
       ["15-Skill CIO 每日严选模式（强制真大肉 TP1 ≥ 4.8%–8%+ · 日均波动 ATR≥2.6% · 彻底剔除 1–2% 蚊子腿）：", "15-Skill CIO Daily Elite Mode (Strict Big-Meat TP1 ≥ 4.8%–8%+ · ATR ≥ 2.6% · Zero 1–2% Scalps): "],
       ["当前筛选条件下暂无符合高胜率与真大肉 TP1≥4.8% 门槛的标的，请切换方向或耐心空仓观望。", "No picks meet the high win-rate & Big-Meat TP1 ≥ 4.8% gate under current filters — switch side or stay in cash."],
+      ["15-Skill CIO 每日严选模式（真实结构空间 TP1 ≥ 3.5%–5%+ · 锚定前高/布林/期权墙 · 宁缺毋滥绝不虚标）：", "15-Skill CIO Daily Elite Mode (Real Structural TP1 ≥ 3.5%–5%+ · Anchored to Swing/BB/Options Wall · Zero Inflation): "],
+      ["当前市场暂无同时满足黄金雷达指标与「真实结构空间 TP1≥3.5%」的标的——系统坚持宁缺毋滥、绝不虚标回报率，请耐心空仓观望。", "No stocks currently meet both Golden Radar triggers and real structural TP1 ≥ 3.5% — zero artificial inflation, stay in cash."],
+      ["📐 TP1 真实依据：", "📐 TP1 Basis: "],
+      ["真实盈亏比", "Real R:R"],
+      ["🎯 真实结构 TP1", "🎯 Real Structural TP1"],
+      ["⚠️空间<3.5%非大肉", "⚠️Room <3.5% (Non-Big-Meat)"],
+      ["期权 Call Wall 阻力", "Options Call Wall"],
+      ["期权 Put Wall 支撑", "Options Put Wall"],
+      ["20日波段前高阻力", "20D Swing High"],
+      ["20日波段前低支撑", "20D Swing Low"],
+      ["60日结构前高", "60D Structural High"],
+      ["60日结构前低", "60D Structural Low"],
+      ["布林带上轨 2σ", "20D BB Upper"],
+      ["布林带下轨 2σ", "20D BB Lower"],
+      ["上方无近端阻力 · 1.35×ATR14 真实波幅", "Clear overhead room · 1.35×ATR14"],
+      ["下方无近端支撑 · 1.35×ATR14 真实跌势波幅", "Clear downside room · 1.35×ATR14"],
+      ["4H结构前高", "4H Swing High"],
+      ["4H结构前低", "4H Swing Low"],
+      ["1D波段前高", "1D Swing High"],
+      ["1D波段前低", "1D Swing Low"],
+      ["1.25×日ATR真实波幅", "1.25×Daily ATR"],
       ["大肉 TP1", "Big-Meat TP1"],
       ["🎯 大肉 TP1 / TP2", "🎯 Big-Meat TP1 / TP2"],
       ["🎯 大肉 TP1", "🎯 Big-Meat TP1"],

@@ -523,17 +523,18 @@ def analyze_symbol_orb(
         eff_risk_usd = round(equity * (risk_pct / 100.0) * mult, 2)
         qty = int(math.floor(eff_risk_usd / risk_per_share)) if risk_per_share > 0 else 0
 
-        # Big-Meat TP1 >= +3.8% ~ +7.5% & TP2 >= +7.5% ~ +14.0% (no 0.7%-1.5% mosquito-leg targets!)
-        tp1_floor_pct = max(3.8, min(7.5, adr_pct * 1.25))
-        tp1_dist = max(rr_ratio * risk_per_share, entry * (tp1_floor_pct / 100.0))
-        tp2_dist = max(2.0 * tp1_dist, entry * 0.078)
+        # 100% Honest Intraday ORB Target: bounded strictly by real 5-day ADR% (NEVER artificially inflated!)
+        # If a stock only moves 0.7%–1.5%/day (e.g. SPY), show its real +0.7%–1.2% room and mark big_meat_ok=False!
+        adr_usd = entry * (adr_pct / 100.0)
+        tp1_dist = min(1.10 * adr_usd, max(rr_ratio * risk_per_share, 0.75 * adr_usd))
+        tp2_dist = min(1.75 * adr_usd, max(1.50 * tp1_dist, 1.35 * adr_usd))
         tp1 = round(entry + tp1_dist if direction == "LONG" else max(0.01, entry - tp1_dist), 2)
         tp2 = round(entry + tp2_dist if direction == "LONG" else max(0.01, entry - tp2_dist), 2)
-        tp_2r = tp1  # Backward-compatible field upgraded to Big-Meat TP1
+        tp_2r = tp1
         tp1_pct = round(abs(tp1 - entry) / entry * 100.0, 2) if entry > 0 else 0.0
         tp2_pct = round(abs(tp2 - entry) / entry * 100.0, 2) if entry > 0 else 0.0
         rr_tp1 = round(abs(tp1 - entry) / risk_per_share, 1) if risk_per_share > 0 else 2.0
-        big_meat_ok = bool(adr_pct >= 2.5 and tp1_pct >= 3.5)
+        big_meat_ok = bool(tp1_pct >= 3.0 and adr_pct >= 3.0)
 
         risk_pct_price = round(risk_per_share / entry * 100.0, 2) if entry > 0 else 0.0
         pos_value = round(qty * entry, 2)
