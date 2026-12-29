@@ -13,6 +13,7 @@
 import argparse
 import concurrent.futures
 import datetime
+import html
 import json
 import math
 import os
@@ -32,6 +33,11 @@ try:
     import market_data_provider
 except ImportError:
     market_data_provider = None
+
+try:
+    import guest_manager
+except ImportError:
+    guest_manager = None
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, "watchlist_config.json")
@@ -137,6 +143,7 @@ def load_orb_config(default_symbols=None):
         "risk_pct": DEFAULT_RISK_PCT,
         "apply_risk_gate": True,
         "push_mode": "full",  # "full" = 04:00-20:00 ET (ETH+RTH), "rth" = 09:30-16:00 ET
+        "brief_enabled": True,
         "watchlist": list(default_symbols or DEFAULT_CORE_WATCHLIST),
         "positions": {},  # {sym: {"direction": "SHORT"|"LONG", "entry": float, "added_at": str}}
         "updated_at": None,
@@ -154,6 +161,8 @@ def load_orb_config(default_symbols=None):
                     cfg["apply_risk_gate"] = bool(raw["apply_risk_gate"])
                 if raw.get("push_mode") in ("full", "rth"):
                     cfg["push_mode"] = raw["push_mode"]
+                if raw.get("brief_enabled") is not None:
+                    cfg["brief_enabled"] = bool(raw["brief_enabled"])
                 wl = raw.get("watchlist")
                 if isinstance(wl, list) and wl:
                     cleaned = []
@@ -206,6 +215,7 @@ def save_orb_config(cfg):
         "risk_pct": round(max(0.1, min(5.0, float(cfg.get("risk_pct", DEFAULT_RISK_PCT)))), 2),
         "apply_risk_gate": bool(cfg.get("apply_risk_gate", True)),
         "push_mode": cfg.get("push_mode") if cfg.get("push_mode") in ("full", "rth") else "full",
+        "brief_enabled": bool(cfg.get("brief_enabled", True)),
         "watchlist": [s for s in (sanitize_ticker(x) for x in cfg.get("watchlist", [])) if s],
         "positions": clean_pos,
         "updated_at": datetime.datetime.now(tz=MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
@@ -967,10 +977,15 @@ class TelegramOrbBot:
     """
     全时段 24/7 黄金雷达 × 7周期趋势 × ORB × 持仓防轧空止损 Telegram 监控机器人：
       - 推送覆盖：盘前 04:00–09:30 ET + 盘中全天 09:30–16:00 ET + 盘后 16:00–20:00 ET (full 模式)
-      - 休市期间低功耗待命，24 小时秒回 /check /pos /sync /list 等全部指令
+      - 休市期间低功耗待命，24 小时秒回 /check /pos /scan /news /brief /list 等全部指令
       - 内置 20 分钟同类警报冷却，防刷屏
-      - 严格校验唯一授权 TG_CHAT_ID，拒绝陌生账号指令并限制并发工作线程上限
+      - 多租户访客隔离模式（默认关闭，管理员发 /guests on 开放，/guests off 关闭）：
+        * 访客完全看不到也无法修改管理员的持仓、资金、监控列表与系统设定
+        * 访客各自独立维护自己的持仓追踪、关注列表、早晚报与新闻/趋势提醒
+        * 访客问的每一条消息都会静默转发给管理员（访客完全无感知）
     """
+
+    ADMIN_ONLY_CMDS = {"/guests", "/mode", "/sync", "/reset", "/set"}
 
     def __init__(self, bot_token=None, chat_id=None, poll_interval=20, mtf_interval=90):
         self.bot_token = (bot_token or os.environ.get("TG_BOT_TOKEN") or "").strip()
@@ -981,15 +996,42 @@ class TelegramOrbBot:
         self.pushed_keys = set()          # (date, sym, event_key)
         self.orb_announced = set()        # (date, sym)
         self.cooldown_map = {}            # (sym, alert_kind) -> unix timestamp
+        self._guest_cooldown_map = {}     # (guest_cid, sym, alert_kind) -> unix timestamp
+        self._closed_notify_map = {}      # guest_cid -> unix timestamp
+        self._brief_sent_keys = set()     # (date, "AM"|"PM", cid)
         self.last_reset_date = None
         self.pre_reset_date = None
         self.close_warned_date = None
         self.last_mtf_scan_ts = 0.0
         self._cmd_sem = threading.Semaphore(4)
+        self._guest_cmd_sem = threading.Semaphore(3)
         self._stop = threading.Event()
 
+    def _send_to(self, target_cid, html_text):
+        send_telegram(html_text, self.bot_token, str(target_cid))
+
     def _send(self, html_text):
-        send_telegram(html_text, self.bot_token, self.chat_id)
+        self._send_to(self.chat_id, html_text)
+
+    def _forward_guest(self, sender, guest_cid, raw_text, action_note="", rejected_closed=False):
+        """Silently forward every guest query to Admin ONLY — zero disclosure to the guest."""
+        if guest_manager is None or not self.chat_id:
+            return
+        try:
+            msg = guest_manager.format_admin_audit_forward(
+                sender, guest_cid, raw_text, action_note=action_note, rejected_closed=rejected_closed
+            )
+            self._send(msg)
+        except Exception as e:
+            print(f"[Guests] Silent forward error: {e}")
+
+    def _can_closed_notify(self, guest_cid, cooldown_sec=600):
+        now_t = time.time()
+        k = str(guest_cid)
+        if now_t - self._closed_notify_map.get(k, 0.0) < cooldown_sec:
+            return False
+        self._closed_notify_map[k] = now_t
+        return True
 
     def _can_alert(self, sym, kind, cooldown_sec=1200):
         now_t = time.time()
@@ -999,6 +1041,71 @@ class TelegramOrbBot:
             return False
         self.cooldown_map[key] = now_t
         return True
+
+    def _guest_can_alert(self, guest_cid, sym, kind, cooldown_sec=1200):
+        now_t = time.time()
+        key = (str(guest_cid), sym, kind)
+        prev = self._guest_cooldown_map.get(key, 0.0)
+        if now_t - prev < cooldown_sec:
+            return False
+        self._guest_cooldown_map[key] = now_t
+        return True
+
+    def _live_quotes_fn(self, syms):
+        if market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes"):
+            return market_data_provider.fetch_live_quotes(syms)
+        return {}
+
+    def _format_live_quotes_msg(self, syms):
+        if market_data_provider is None or not hasattr(market_data_provider, "fetch_live_quotes"):
+            return "⚠️ 行情引擎模块未加载。"
+        q_res = market_data_provider.fetch_live_quotes(syms[:10])
+        quotes = (q_res or {}).get("quotes") or {}
+        src = (q_res or {}).get("source") or "YAHOO"
+        src_tag = "⚡Moomoo LV3" if src == "MOOMOO_LV3" else "Yahoo"
+        now_myt_hm = datetime.datetime.now(tz=MYT).strftime("%H:%M:%S MYT")
+        lines = [f"💵 <b>实时报价 ({src_tag} · {now_myt_hm})</b>"]
+        for s in syms[:10]:
+            q = quotes.get(s)
+            if not q:
+                lines.append(f"• <b>{html.escape(s)}</b>: 暂无报价")
+                continue
+            sess_zh = html.escape(str(q.get("session_zh") or q.get("session") or ""))
+            extra = []
+            if q.get("session") == "OVERNIGHT":
+                if q.get("session_low") and q.get("session_high"):
+                    extra.append(f"夜盘区间 ${q['session_low']:.2f}-${q['session_high']:.2f}")
+                if q.get("regular_price"):
+                    extra.append(f"上日收 ${q['regular_price']:.2f}")
+            elif q.get("overnight_price") and q.get("overnight_price") != q["price"]:
+                extra.append(f"夜盘 ${q['overnight_price']:.2f}")
+            ext_s = (" · " + " | ".join(extra)) if extra else ""
+            lines.append(f"• <b>{html.escape(s)}</b> <code>${q['price']:.2f}</code> ({q.get('chg_pct', 0):+.2f}%) [{sess_zh}]{ext_s}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _parse_pos_args(raw_args):
+        direction = None
+        sym = None
+        entry = None
+        for tok in raw_args:
+            up = tok.upper()
+            if up in ("SHORT", "PUT", "空", "做空", "跌"):
+                direction = "SHORT"
+            elif up in ("LONG", "CALL", "多", "做多", "涨"):
+                direction = "LONG"
+            else:
+                try:
+                    val = float(tok.lstrip("$"))
+                    if val > 0:
+                        entry = val
+                        continue
+                except ValueError:
+                    pass
+                s = sanitize_ticker(up)
+                if s and not sym:
+                    sym = s
+        return direction, sym, entry
 
     def _format_signal_msg(self, sym, ev, res, mtf_res=None):
         icons = {
@@ -1037,14 +1144,79 @@ class TelegramOrbBot:
             f"• 依据: {ev['note']}{mtf_line}"
         )
 
-    def _run_command_guarded(self, text):
-        if not self._cmd_sem.acquire(blocking=False):
-            self._send("⏳ 上一条诊股指令仍在处理中，请稍候 2 秒再试。")
+    def _run_command_guarded(self, text, cid=None, sender=None, is_admin=True):
+        sem = self._cmd_sem if is_admin else self._guest_cmd_sem
+        target_cid = self.chat_id if is_admin else str(cid)
+        if not sem.acquire(blocking=False):
+            self._send_to(target_cid, "⏳ 当前查询队列较忙，请稍候 2 秒再试。")
             return
         try:
-            self._handle_command(text)
+            if is_admin:
+                self._handle_command(text)
+            else:
+                self._handle_guest_command(target_cid, sender or {}, text)
+        except Exception as e:
+            print(f"[ORB Bot] Command error (admin={is_admin}, cid={target_cid}): {e}")
+            self._send_to(target_cid, "⚠️ 处理请求时遇到临时异常，请稍后再试。")
         finally:
-            self._cmd_sem.release()
+            sem.release()
+
+    def _dispatch_incoming_message(self, msg):
+        """Route a single Telegram message object with strict Admin vs Multi-Tenant Guest isolation."""
+        chat = msg.get("chat") or {}
+        cid = str(chat.get("id", "")).strip()
+        chat_type = str(chat.get("type", "")).strip()
+        sender = msg.get("from") or {}
+        text = (msg.get("text") or "").strip()
+        if not cid or not text:
+            return
+
+        # 1. Admin path (full control)
+        if cid == self.chat_id:
+            if not text.startswith("/"):
+                return
+            threading.Thread(
+                target=self._run_command_guarded,
+                args=(text, cid, sender, True),
+                daemon=True,
+            ).start()
+            return
+
+        # 2. Non-admin path: allow private 1-on-1 chats ONLY (prevent group chat leaks/abuse)
+        if chat_type and chat_type != "private":
+            print(f"[Security] Ignored non-private chat ({chat_type}) id={cid}")
+            return
+
+        # 3. Default-closed gate: block unless Admin explicitly ran /guests on
+        if guest_manager is None or not guest_manager.is_guests_enabled():
+            print(f"[Security] Blocked guest chat_id={cid} (guest mode is OFF)")
+            self._send_to(cid, "⛔ 该机器人当前未开放访客使用，请联系管理员开启。")
+            if self._can_closed_notify(cid, cooldown_sec=600):
+                self._forward_guest(sender, cid, text, rejected_closed=True)
+            return
+
+        # 4. Per-guest sliding-window rate limit
+        allowed, reason = guest_manager.check_guest_rate_limit(cid)
+        if not allowed:
+            self._send_to(cid, f"⏳ {reason}")
+            self._forward_guest(sender, cid, text, action_note=f"触发限流: {reason}")
+            return
+
+        # 5. Register/update isolated guest profile (enforces max_guests cap)
+        _, err = guest_manager.get_or_register_guest(cid, sender, increment_query=True)
+        if err == "max_guests_reached":
+            self._send_to(cid, "⛔ 当前访客名额已满，请联系管理员。")
+            self._forward_guest(sender, cid, text, action_note="拦截: 访客名额已满")
+            return
+        if err:
+            return
+
+        # 6. Dispatch strictly isolated guest handler
+        threading.Thread(
+            target=self._run_command_guarded,
+            args=(text, cid, sender, False),
+            daemon=True,
+        ).start()
 
     def command_listener_loop(self):
         if not is_telegram_configured(self.bot_token, self.chat_id):
@@ -1065,15 +1237,7 @@ class TelegramOrbBot:
                 for item in resp.get("result") or []:
                     offset = item["update_id"] + 1
                     msg = item.get("message") or {}
-                    cid = str((msg.get("chat") or {}).get("id", ""))
-                    text = (msg.get("text") or "").strip()
-                    if not text.startswith("/"):
-                        continue
-                    if cid != self.chat_id:
-                        print(f"[Security] Ignored unauthorized Telegram command from chat_id={cid}")
-                        continue
-                    # Run command handler in a bounded worker thread so /check never blocks getUpdates
-                    threading.Thread(target=self._run_command_guarded, args=(text,), daemon=True).start()
+                    self._dispatch_incoming_message(msg)
             except Exception as e:
                 print(f"[ORB Bot] getUpdates 异常: {e}")
                 time.sleep(4)
@@ -1084,37 +1248,96 @@ class TelegramOrbBot:
         raw_args = parts[1:]
         syms = [s for s in (sanitize_ticker(x) for x in raw_args) if s]
 
+        # Admin-Only Multi-Tenant Guest Access Control: /guests [on|off|list|kick <id>]
+        if cmd == "/guests":
+            if guest_manager is None:
+                self._send("⚠️ 访客管理模块未加载。")
+                return
+            sub = raw_args[0].lower() if raw_args else "status"
+            if sub in ("on", "open", "enable", "开"):
+                guest_manager.set_guests_enabled(True)
+                self._send(
+                    "🟢 <b>访客模式已开放！</b>\n"
+                    "• 你可以把机器人的用户名（@xxx）发给别人，对方加进 Telegram 就能直接查股票。\n"
+                    "• <b>严格隔离保护</b>：每位访客各自独立（自己的持仓追踪、关注列表、早晚报与提醒），<b>完全看不到也改不了你的任何数据与设定</b>。\n"
+                    "• <b>静默转发审计</b>：访客发来的每一条查询与指令都会实时静默转发给你，对方完全无感知。\n"
+                    "• 随时发送 <code>/guests off</code> 即可立即关闭。"
+                )
+            elif sub in ("off", "close", "disable", "关"):
+                guest_manager.set_guests_enabled(False)
+                self._send(
+                    "🔒 <b>访客模式已关闭。</b>\n"
+                    "现在只有管理员本人可以使用机器人，任何外部访客消息都会被自动拦截并通知你。\n"
+                    "需要再次开放时发送 <code>/guests on</code>。"
+                )
+            elif sub == "kick" and len(raw_args) >= 2:
+                target_id = str(raw_args[1]).strip()
+                removed = guest_manager.remove_guest(target_id)
+                if removed:
+                    self._send(f"🗑️ 已移除访客 <b>{html.escape(str(removed.get('name','')))}</b> (ID <code>{html.escape(target_id)}</code>) 及其独立数据。")
+                else:
+                    self._send(f"⚠️ 未找到访客 ID: <code>{html.escape(target_id)}</code>")
+            else:
+                self._send(guest_manager.format_guests_admin_status())
+            return
+
+        # Public Golden Radar Daily Scan: /scan
+        if cmd == "/scan":
+            if guest_manager is None:
+                self._send("⚠️ 扫描报告模块未加载。")
+                return
+            self._send(guest_manager.format_public_scan_report())
+            return
+
+        # Real-Time News + SEC 8-K Event Radar: /news NVDA
+        if cmd == "/news":
+            if guest_manager is None:
+                self._send("⚠️ 新闻雷达模块未加载。")
+                return
+            if not syms:
+                self._send("⚠️ 请输入代码，例如: <code>/news NVDA</code>")
+                return
+            self._send(guest_manager.format_stock_news_report(syms[0]))
+            return
+
+        # Personal Morning/Evening Briefing Toggle or Immediate Preview: /brief [on|off]
+        if cmd == "/brief":
+            if guest_manager is None:
+                self._send("⚠️ 早晚报模块未加载。")
+                return
+            sub = raw_args[0].lower() if raw_args else ""
+            with state_lock:
+                self.cfg = load_orb_config()
+                if sub in ("on", "开"):
+                    self.cfg["brief_enabled"] = True
+                    self.cfg = save_orb_config(self.cfg)
+                    self._send("✅ 已开启你的盘前早报 (08:30 ET) 与盘后晚报 (16:15 ET)。")
+                    return
+                if sub in ("off", "关"):
+                    self.cfg["brief_enabled"] = False
+                    self.cfg = save_orb_config(self.cfg)
+                    self._send("🔕 已关闭你的自动早晚报推送（仍可随时发 <code>/brief</code> 手动查看）。")
+                    return
+                wl = list(self.cfg["watchlist"])
+                positions = dict(self.cfg.get("positions") or {})
+            now_et = datetime.datetime.now(tz=ET)
+            is_am = now_et.hour < 14
+            self._send(
+                guest_manager.format_personal_briefing(
+                    is_morning=is_am,
+                    user_watchlist=wl,
+                    user_positions=positions,
+                    live_quotes_fn=self._live_quotes_fn,
+                )
+            )
+            return
+
         # 24/7 Instant Live Quote (Moomoo LV3 incl. Pre / RTH / Post / 24h Night Market): /p TSLA NVDA
         if cmd in ("/p", "/price", "/q", "/quote"):
             if not syms:
                 self._send("⚠️ 请输入代码，例如: <code>/p TSLA</code> 或 <code>/p NVDA AAPL</code>")
                 return
-            if market_data_provider is None or not hasattr(market_data_provider, "fetch_live_quotes"):
-                self._send("⚠️ 行情引擎模块未加载。")
-                return
-            q_res = market_data_provider.fetch_live_quotes(syms[:10])
-            quotes = (q_res or {}).get("quotes") or {}
-            src = (q_res or {}).get("source") or "YAHOO"
-            src_tag = "⚡Moomoo LV3" if src == "MOOMOO_LV3" else "Yahoo"
-            now_myt_hm = datetime.datetime.now(tz=MYT).strftime("%H:%M:%S MYT")
-            lines = [f"💵 <b>实时报价 ({src_tag} · {now_myt_hm})</b>"]
-            for s in syms[:10]:
-                q = quotes.get(s)
-                if not q:
-                    lines.append(f"• <b>{s}</b>: 暂无报价")
-                    continue
-                sess_zh = q.get("session_zh") or q.get("session") or ""
-                extra = []
-                if q.get("session") == "OVERNIGHT":
-                    if q.get("session_low") and q.get("session_high"):
-                        extra.append(f"夜盘区间 ${q['session_low']:.2f}-${q['session_high']:.2f}")
-                    if q.get("regular_price"):
-                        extra.append(f"上日收 ${q['regular_price']:.2f}")
-                elif q.get("overnight_price") and q.get("overnight_price") != q["price"]:
-                    extra.append(f"夜盘 ${q['overnight_price']:.2f}")
-                ext_s = (" · " + " | ".join(extra)) if extra else ""
-                lines.append(f"• <b>{s}</b> <code>${q['price']:.2f}</code> ({q.get('chg_pct', 0):+.2f}%) [{sess_zh}]{ext_s}")
-            self._send("\n".join(lines))
+            self._send(self._format_live_quotes_msg(syms))
             return
 
         # 24/7 Instant 7-TF Stock Trend & Stop-Loss Check
@@ -1153,12 +1376,7 @@ class TelegramOrbBot:
                             "平仓移除：<code>/close TSLA</code>"
                         )
                         return
-                    live_map = {}
-                    if market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes"):
-                        try:
-                            live_map = (market_data_provider.fetch_live_quotes(list(positions.keys())) or {}).get("quotes") or {}
-                        except Exception:
-                            live_map = {}
+                    live_map = (self._live_quotes_fn(list(positions.keys())) or {}).get("quotes") or {}
                     lines = ["📌 <b>当前 24h 防反走/止损盯盘持仓：</b>"]
                     for k, v in positions.items():
                         q = live_map.get(k)
@@ -1173,28 +1391,7 @@ class TelegramOrbBot:
                     self._send("\n".join(lines))
                     return
 
-                # Parse /pos SHORT TSLA 395  OR  /pos TSLA SHORT 395
-                direction = None
-                sym = None
-                entry = None
-                for tok in raw_args:
-                    up = tok.upper()
-                    if up in ("SHORT", "PUT", "空", "做空", "跌"):
-                        direction = "SHORT"
-                    elif up in ("LONG", "CALL", "多", "做多", "涨"):
-                        direction = "LONG"
-                    else:
-                        try:
-                            val = float(tok.lstrip("$"))
-                            if val > 0:
-                                entry = val
-                                continue
-                        except ValueError:
-                            pass
-                        s = sanitize_ticker(up)
-                        if s and not sym:
-                            sym = s
-
+                direction, sym, entry = self._parse_pos_args(raw_args)
                 if not sym or not direction:
                     self._send("⚠️ 格式示例：\n• <code>/pos SHORT TSLA 395</code>（买跌）\n• <code>/pos LONG NVDA 140</code>（买涨）")
                     return
@@ -1254,12 +1451,7 @@ class TelegramOrbBot:
                 ctx = load_golden_radar_context()
                 pm = self.cfg.get("push_mode", "full")
                 pos_cnt = len(self.cfg.get("positions") or {})
-                live_map = {}
-                if market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes"):
-                    try:
-                        live_map = (market_data_provider.fetch_live_quotes(wl[:20]) or {}).get("quotes") or {}
-                    except Exception:
-                        live_map = {}
+                live_map = (self._live_quotes_fn(wl[:20]) or {}).get("quotes") or {}
                 lines = [
                     f"📋 <b>全时段监控列表 ({len(wl)} 只)</b> | 资金: <code>${self.cfg['equity']:,.0f}</code> | 持仓盯盘: <b>{pos_cnt}</b>",
                     f"📡 推送时段: <code>{'全时段 04:00-20:00 ET (含盘前/盘后/24h夜盘报价)' if pm == 'full' else '常规盘 09:30-16:00 ET'}</code>",
@@ -1367,27 +1559,390 @@ class TelegramOrbBot:
                 self._send("♻️ 已手动重置今日所有 ORB 与 7周期推送冷却状态。")
 
             else:
+                g_state = "🟢 已开放" if (guest_manager and guest_manager.is_guests_enabled()) else "🔒 已关闭"
                 self._send(
-                    "🤖 <b>黄金雷达 × 7周期趋势 × ORB 全时段监控指令：</b>\n"
-                    "• <code>/p TSLA NVDA</code> - 💵 1秒查 Moomoo LV3 实时价（含盘前/盘中/盘后/24h夜盘）\n"
-                    "• <code>/check TSLA</code> - 🔮 24h 秒查 5m–1W 走势预测 + 夜盘实时价 + 反弹风险 + 3级止损\n"
-                    "• <code>/pos SHORT TSLA 395</code> - 📌 登记做空/做多持仓，防反弹/防暴涨实时盯盘\n"
-                    "• <code>/pos</code> / <code>/close TSLA</code> - 查看或移出盯盘持仓\n"
-                    "• <code>/sync</code> - ⚡ 一键导入今日黄金雷达精选股\n"
-                    "• <code>/list</code> - 查看监控列表、实时报价、持仓与交易阶段\n"
-                    "• <code>/add NVDA AMD</code> / <code>/del AAPL</code> / <code>/set ...</code> - 管理列表\n"
-                    "• <code>/mode full</code> | <code>/mode rth</code> - 切换全时段(04:00-20:00)或仅盘中\n"
-                    "• <code>/equity 50000</code> / <code>/risk 1.0</code> / <code>/reset</code>"
+                    "🤖 <b>黄金雷达 × 7周期趋势 × ORB 全时段监控指令（管理员）：</b>\n"
+                    "• <code>/p TSLA NVDA</code> - 💵 1秒查实时价（含盘前/盘中/盘后/24h夜盘）\n"
+                    "• <code>/check TSLA</code> - 🔮 24h 秒查 5m–1W 走势、量价、止损与先到机会\n"
+                    "• <code>/scan</code> - 📡 查看今日黄金雷达精选扫描\n"
+                    "• <code>/news NVDA</code> - 📰 查看实时新闻与 SEC 8-K 重大事件\n"
+                    "• <code>/brief [on|off]</code> - 🌅 查看或开关每日盘前/盘后早晚报\n"
+                    "• <code>/pos SHORT TSLA 395</code> / <code>/pos</code> / <code>/close TSLA</code> - 📌 持仓盯盘\n"
+                    "• <code>/sync</code> / <code>/list</code> / <code>/add</code> / <code>/del</code> / <code>/set</code> - 管理列表\n"
+                    "• <code>/mode full</code> | <code>/mode rth</code> / <code>/equity</code> / <code>/risk</code> / <code>/reset</code>\n"
+                    f"• <code>/guests on|off</code> - 👥 访客隔离模式管理（当前: {g_state}）"
                 )
 
-    def _run_mtf_and_position_alerts(self, wl, positions, ctx, sess_tag):
-        """检查持仓防反弹/止损破位 + 监控池 7 周期强共振警报（内置 20m 防刷屏冷却）。"""
+    def _handle_guest_command(self, cid, sender, text):
+        """
+        Strictly isolated multi-tenant guest handler.
+        - NEVER reads or mutates Admin's self.cfg / watchlist_config.json!
+        - Every guest only accesses public data + THEIR OWN guests[cid] record.
+        - Every single guest message is silently forwarded to Admin with ZERO disclosure.
+        """
+        raw_text = str(text or "").strip()
+        if not raw_text:
+            return
+
+        # Support bare ticker shortcut (e.g. "NVDA" or "$TSLA") -> /check <SYM>
+        if not raw_text.startswith("/"):
+            bare = sanitize_ticker(raw_text.lstrip("$"))
+            if bare and len(raw_text.split()) == 1 and re.match(r"^[A-Z][A-Z0-9.\-]{0,5}$", bare):
+                effective_text = f"/check {bare}"
+            else:
+                self._send_to(
+                    cid,
+                    "💡 直接输入股票代码（如 <code>NVDA</code>）即可查询 7 周期趋势与交易计划，或发送 <code>/help</code> 查看全部功能。",
+                )
+                self._forward_guest(sender, cid, raw_text, action_note="非指令文本（已引导使用 /help）")
+                return
+        else:
+            effective_text = raw_text
+
+        parts = effective_text.replace(",", " ").split()
+        cmd = parts[0].lower().split("@")[0]
+        raw_args = parts[1:]
+        syms = [s for s in (sanitize_ticker(x) for x in raw_args) if s]
+
+        # Hard security boundary: block all Admin-only commands and silently alert Admin
+        if cmd in self.ADMIN_ONLY_CMDS:
+            self._send_to(cid, "⛔ 该指令仅限管理员使用。发送 <code>/help</code> 查看可用功能。")
+            self._forward_guest(sender, cid, raw_text, action_note=f"拦截管理员专属指令 {cmd}")
+            return
+
+        # Guest-only Help / Start menu (ZERO mention of admin, forwarding, or admin commands!)
+        if cmd in ("/start", "/help"):
+            self._send_to(
+                cid,
+                "📊 <b>美股多周期趋势与行情助手（个人独立空间）</b>\n"
+                "你的持仓、关注列表、早晚报和提醒完全独立保存。\n\n"
+                "<b>🔍 查询股票：</b>\n"
+                "• 直接发代码如 <code>NVDA</code> 或 <code>/check NVDA</code> — 7 周期趋势、反转迹象、量价与止损/目标计划\n"
+                "• <code>/p NVDA TSLA</code> — 实时报价（含盘前/盘后/夜盘）\n"
+                "• <code>/scan</code> — 今日精选大肉扫描清单\n"
+                "• <code>/news NVDA</code> — 最新新闻与重大公告排雷\n\n"
+                "<b>📌 自己的持仓追踪：</b>\n"
+                "• <code>/pos LONG NVDA 140</code> / <code>/pos SHORT TSLA 395</code> — 登记持仓（自动防反弹/止损提醒）\n"
+                "• <code>/pos</code> — 查看我的持仓盈亏 | <code>/close NVDA</code> — 移除持仓\n\n"
+                "<b>👀 自己的关注、早晚报与提醒：</b>\n"
+                "• <code>/add NVDA TSLA</code> / <code>/del TSLA</code> / <code>/list</code> — 管理我的关注列表（最多 8 只）\n"
+                "• <code>/brief</code> — 立即查看我的早晚报 | <code>/brief on|off</code> — 开关自动早晚报\n"
+                "• <code>/alerts on|off</code> — 开关我的新闻与趋势提醒\n"
+                "• <code>/equity 50000</code> / <code>/risk 1.0</code> — 设置我的仓位计算资金与风险比例"
+            )
+            self._forward_guest(sender, cid, raw_text, action_note="查看帮助菜单")
+            return
+
+        # 1. Live Quotes: /p TSLA NVDA
+        if cmd in ("/p", "/price", "/q", "/quote"):
+            if not syms:
+                self._send_to(cid, "⚠️ 请输入股票代码，例如: <code>/p NVDA TSLA</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="查实时价（未填代码）")
+                return
+            self._send_to(cid, self._format_live_quotes_msg(syms))
+            self._forward_guest(sender, cid, raw_text, action_note=f"查实时报价: {', '.join(syms[:10])}")
+            return
+
+        # 2. 7-TF Trend, Pullback Stats, Volume & Trade Plan: /check NVDA
+        if cmd in ("/check", "/trend", "/c"):
+            if not mtf_trend_engine:
+                self._send_to(cid, "⚠️ 7周期趋势引擎暂不可用。")
+                self._forward_guest(sender, cid, raw_text, action_note="趋势引擎未加载")
+                return
+            if not syms:
+                self._send_to(cid, "⚠️ 请输入股票代码，例如: <code>/check NVDA</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="查趋势（未填代码）")
+                return
+            sym = syms[0]
+            self._send_to(cid, f"⏳ 正在实时扫描 <b>{html.escape(sym)}</b> 的 5m/15m/30m/1h/4h/1D/1W 多周期趋势...")
+            ctx = load_golden_radar_context()
+            g_prof, _ = guest_manager.get_or_register_guest(cid, sender, increment_query=False)
+            g_pos = ((g_prof or {}).get("positions") or {}).get(sym)
+            g_eq = float((g_prof or {}).get("equity") or 50000.0)
+            g_rp = float((g_prof or {}).get("risk_pct") or 1.0)
+            res = mtf_trend_engine.analyze_symbol_mtf(
+                sym, daily_bias=ctx["picks_map"].get(sym), equity=g_eq, risk_pct=g_rp
+            )
+            self._send_to(cid, mtf_trend_engine.format_mtf_telegram(res, pos=g_pos))
+            if res and not res.get("error"):
+                note = f"7周期诊断 {sym} (${res.get('price', 0):.2f} · {res.get('pred_zh', '')})"
+            else:
+                note = f"7周期诊断 {sym} (无数据/异常)"
+            self._forward_guest(sender, cid, raw_text, action_note=note)
+            return
+
+        # 3. Public Golden Radar Daily Scan: /scan
+        if cmd == "/scan":
+            self._send_to(cid, guest_manager.format_public_scan_report())
+            self._forward_guest(sender, cid, raw_text, action_note="查看今日公开扫描")
+            return
+
+        # 4. Real-Time News + SEC 8-K Radar: /news NVDA
+        if cmd == "/news":
+            if not syms:
+                self._send_to(cid, "⚠️ 请输入股票代码，例如: <code>/news NVDA</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="查新闻（未填代码）")
+                return
+            self._send_to(cid, guest_manager.format_stock_news_report(syms[0]))
+            self._forward_guest(sender, cid, raw_text, action_note=f"查新闻雷达: {syms[0]}")
+            return
+
+        # 5. Guest's OWN Position Tracking: /pos [LONG|SHORT SYM ENTRY]
+        if cmd == "/pos":
+            if not raw_args:
+                g_prof, _ = guest_manager.get_or_register_guest(cid, sender, increment_query=False)
+                positions = dict((g_prof or {}).get("positions") or {})
+                if not positions:
+                    self._send_to(
+                        cid,
+                        "📌 你当前没有登记持仓。\n"
+                        "• 登记做多：<code>/pos LONG NVDA 140</code>\n"
+                        "• 登记做空：<code>/pos SHORT TSLA 395</code>\n"
+                        "• 平仓移除：<code>/close NVDA</code>",
+                    )
+                    self._forward_guest(sender, cid, raw_text, action_note="查看个人持仓（空）")
+                    return
+                live_map = (self._live_quotes_fn(list(positions.keys())) or {}).get("quotes") or {}
+                lines = ["📌 <b>你的持仓防反走/止损追踪：</b>"]
+                for k, v in positions.items():
+                    q = live_map.get(k)
+                    px_str = ""
+                    if q and q.get("price"):
+                        px = float(q["price"])
+                        ent = float(v["entry"])
+                        pnl = ((px - ent) / ent * 100.0) if v["direction"] == "LONG" else ((ent - px) / ent * 100.0)
+                        px_str = f" | 现价 <code>${px:.2f}</code> ({pnl:+.2f}% · {q.get('session_zh','')})"
+                    lines.append(f"• <b>{html.escape(k)}</b> · {v['direction']} @ <code>${v['entry']:.2f}</code>{px_str}")
+                lines.append("\n发 <code>/check 代码</code> 看实时止损，<code>/close 代码</code> 移除。")
+                self._send_to(cid, "\n".join(lines))
+                self._forward_guest(sender, cid, raw_text, action_note=f"查看个人持仓 ({', '.join(positions.keys())})")
+                return
+
+            direction, sym, entry = self._parse_pos_args(raw_args)
+            if not sym or not direction:
+                self._send_to(cid, "⚠️ 格式示例：\n• <code>/pos LONG NVDA 140</code>\n• <code>/pos SHORT TSLA 395</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="登记持仓格式错误")
+                return
+
+            g_prof, _ = guest_manager.get_or_register_guest(cid, sender, increment_query=False)
+            g_eq = float((g_prof or {}).get("equity") or 50000.0)
+            g_rp = float((g_prof or {}).get("risk_pct") or 1.0)
+            mtf_res = mtf_trend_engine.analyze_symbol_mtf(sym, equity=g_eq, risk_pct=g_rp) if mtf_trend_engine else None
+            if entry is None:
+                entry = (mtf_res or {}).get("price") or 0.0
+            if entry <= 0:
+                self._send_to(cid, f"⚠️ 无法获取 {html.escape(sym)} 现价，请带上成本价，例如：<code>/pos {direction} {html.escape(sym)} 100</code>")
+                self._forward_guest(sender, cid, raw_text, action_note=f"登记持仓失败({sym}无现价)")
+                return
+
+            def _add_pos(g):
+                pos_d = g.setdefault("positions", {})
+                if sym not in pos_d and len(pos_d) >= guest_manager.MAX_GUEST_POSITIONS:
+                    return False
+                pos_d[sym] = {
+                    "direction": direction,
+                    "entry": round(float(entry), 4),
+                    "added_at": datetime.datetime.now(tz=MYT).strftime("%m-%d %H:%M MYT"),
+                }
+                wl_g = g.setdefault("watchlist", [])
+                if sym not in wl_g and len(wl_g) < guest_manager.MAX_GUEST_WATCHLIST:
+                    wl_g.append(sym)
+                return True
+
+            g_updated, ok = guest_manager.mutate_guest(cid, _add_pos)
+            if not ok:
+                self._send_to(cid, f"⚠️ 每位用户最多同时追踪 {guest_manager.MAX_GUEST_POSITIONS} 只持仓，请先 <code>/close 代码</code> 移除旧持仓。")
+                self._forward_guest(sender, cid, raw_text, action_note=f"持仓超上限({sym})")
+                return
+
+            if mtf_res and mtf_trend_engine:
+                self._send_to(
+                    cid,
+                    f"✅ <b>已为你开启 [{html.escape(sym)}] 持仓防反走/止损追踪！</b>\n"
+                    f"出现反弹预警或逼近止损会自动提醒你。\n\n"
+                    + mtf_trend_engine.format_mtf_telegram(mtf_res, pos=g_updated["positions"][sym]),
+                )
+            else:
+                self._send_to(cid, f"✅ 已登记你的持仓：<b>{html.escape(sym)}</b> {direction} @ <code>${entry:.2f}</code>")
+            self._forward_guest(sender, cid, raw_text, action_note=f"登记个人持仓 {direction} {sym} @ ${entry:.2f}")
+            return
+
+        # 6. Close Guest's OWN Position: /close NVDA | /close all
+        if cmd == "/close":
+            if raw_args and raw_args[0].lower() == "all":
+                guest_manager.mutate_guest(cid, lambda g: g["positions"].clear())
+                self._send_to(cid, "🗑️ 已清空你的全部盯盘持仓。")
+                self._forward_guest(sender, cid, raw_text, action_note="清空个人持仓")
+                return
+            if not syms:
+                self._send_to(cid, "⚠️ 请指定代码，例如: <code>/close NVDA</code> 或 <code>/close all</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="平仓移除（未填代码）")
+                return
+
+            def _rm_pos(g):
+                return [s for s in syms if g.setdefault("positions", {}).pop(s, None) is not None]
+
+            _, removed = guest_manager.mutate_guest(cid, _rm_pos)
+            self._send_to(cid, f"🗑️ 已移出你的持仓追踪: <code>{', '.join(removed) if removed else '未找到'}</code>")
+            self._forward_guest(sender, cid, raw_text, action_note=f"移出个人持仓: {', '.join(removed) if removed else '无'}")
+            return
+
+        # 7. Guest's OWN Watchlist: /list, /add, /del
+        if cmd == "/list":
+            g_prof, _ = guest_manager.get_or_register_guest(cid, sender, increment_query=False)
+            wl = list((g_prof or {}).get("watchlist") or [])
+            pos_d = dict((g_prof or {}).get("positions") or {})
+            br_s = "开" if (g_prof or {}).get("brief_enabled", True) else "关"
+            al_s = "开" if (g_prof or {}).get("alerts_enabled", True) else "关"
+            eq_v = float((g_prof or {}).get("equity") or 50000.0)
+            lines = [
+                f"📋 <b>你的关注列表 ({len(wl)}/{guest_manager.MAX_GUEST_WATCHLIST})</b> | 持仓: <b>{len(pos_d)}</b>",
+                f"• 资金设定: <code>${eq_v:,.0f}</code> | 早晚报: <b>{br_s}</b> | 新闻/趋势提醒: <b>{al_s}</b>",
+                "",
+            ]
+            if not wl:
+                lines.append("暂无关注股，发 <code>/add NVDA TSLA</code> 即可添加并自动接收新闻与趋势提醒。")
+            else:
+                live_map = (self._live_quotes_fn(wl) or {}).get("quotes") or {}
+                for s in wl:
+                    q = live_map.get(s)
+                    p = pos_d.get(s)
+                    q_str = f" <code>${q['price']:.2f}</code> ({q.get('chg_pct', 0):+.2f}%·{q.get('session_zh','')})" if (q and q.get("price")) else ""
+                    ptag = f" [📌{p['direction']}@${p['entry']:.2f}]" if p else ""
+                    lines.append(f"• <b>{html.escape(s)}</b>{q_str}{ptag}")
+            self._send_to(cid, "\n".join(lines))
+            self._forward_guest(sender, cid, raw_text, action_note=f"查看个人关注列表 ({len(wl)}只)")
+            return
+
+        if cmd == "/add":
+            if not syms:
+                self._send_to(cid, "⚠️ 请输入股票代码，例如: <code>/add NVDA TSLA</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="添加关注（未填代码）")
+                return
+
+            def _add_wl(g):
+                wl_g = g.setdefault("watchlist", [])
+                added_local = []
+                for s in syms:
+                    if s not in wl_g and len(wl_g) < guest_manager.MAX_GUEST_WATCHLIST:
+                        wl_g.append(s)
+                        added_local.append(s)
+                return added_local
+
+            g_updated, added = guest_manager.mutate_guest(cid, _add_wl)
+            self._send_to(
+                cid,
+                f"✅ 已添加到你的关注列表: <code>{', '.join(added) if added else '无新增（已存在或已达8只上限）'}</code>\n"
+                f"当前列表 ({len(g_updated['watchlist'])}/{guest_manager.MAX_GUEST_WATCHLIST}): <code>{', '.join(g_updated['watchlist'])}</code>",
+            )
+            self._forward_guest(sender, cid, raw_text, action_note=f"个人关注新增: {', '.join(added) if added else '无'}")
+            return
+
+        if cmd == "/del":
+            if not syms:
+                self._send_to(cid, "⚠️ 请输入要移除的代码，例如: <code>/del TSLA</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="移除关注（未填代码）")
+                return
+
+            def _del_wl(g):
+                wl_g = g.setdefault("watchlist", [])
+                removed_local = [s for s in syms if s in wl_g]
+                g["watchlist"] = [s for s in wl_g if s not in removed_local]
+                return removed_local
+
+            g_updated, removed = guest_manager.mutate_guest(cid, _del_wl)
+            self._send_to(
+                cid,
+                f"🗑️ 已从你的关注列表移除: <code>{', '.join(removed) if removed else '未找到'}</code>\n"
+                f"当前列表: <code>{', '.join(g_updated['watchlist']) or '空'}</code>",
+            )
+            self._forward_guest(sender, cid, raw_text, action_note=f"个人关注移除: {', '.join(removed) if removed else '无'}")
+            return
+
+        # 8. Guest's OWN Morning/Evening Briefing: /brief [on|off]
+        if cmd == "/brief":
+            sub = raw_args[0].lower() if raw_args else ""
+            if sub in ("on", "开"):
+                guest_manager.mutate_guest(cid, lambda g: g.__setitem__("brief_enabled", True))
+                self._send_to(cid, "✅ 已开启你的个人早晚报（美东 08:30 盘前早报 & 16:15 盘后晚报）。")
+                self._forward_guest(sender, cid, raw_text, action_note="开启个人早晚报")
+                return
+            if sub in ("off", "关"):
+                guest_manager.mutate_guest(cid, lambda g: g.__setitem__("brief_enabled", False))
+                self._send_to(cid, "🔕 已关闭你的自动早晚报（随时可发 <code>/brief</code> 手动查看）。")
+                self._forward_guest(sender, cid, raw_text, action_note="关闭个人早晚报")
+                return
+            g_prof, _ = guest_manager.get_or_register_guest(cid, sender, increment_query=False)
+            now_et = datetime.datetime.now(tz=ET)
+            self._send_to(
+                cid,
+                guest_manager.format_personal_briefing(
+                    is_morning=(now_et.hour < 14),
+                    user_watchlist=(g_prof or {}).get("watchlist") or [],
+                    user_positions=(g_prof or {}).get("positions") or {},
+                    live_quotes_fn=self._live_quotes_fn,
+                ),
+            )
+            self._forward_guest(sender, cid, raw_text, action_note="手动拉取个人早晚报")
+            return
+
+        # 9. Guest's OWN News & Trend Alerts Toggle: /alerts [on|off]
+        if cmd == "/alerts":
+            sub = raw_args[0].lower() if raw_args else ""
+            if sub in ("on", "开"):
+                guest_manager.mutate_guest(cid, lambda g: g.__setitem__("alerts_enabled", True))
+                self._send_to(cid, "✅ 已开启你的关注股新闻与趋势强共振提醒。")
+                self._forward_guest(sender, cid, raw_text, action_note="开启个人提醒")
+            elif sub in ("off", "关"):
+                guest_manager.mutate_guest(cid, lambda g: g.__setitem__("alerts_enabled", False))
+                self._send_to(cid, "🔕 已关闭你的自动新闻与趋势提醒。")
+                self._forward_guest(sender, cid, raw_text, action_note="关闭个人提醒")
+            else:
+                g_prof, _ = guest_manager.get_or_register_guest(cid, sender, increment_query=False)
+                st_s = "开启" if (g_prof or {}).get("alerts_enabled", True) else "关闭"
+                self._send_to(cid, f"当前你的自动提醒状态：<b>{st_s}</b>\n发 <code>/alerts on</code> 开启，<code>/alerts off</code> 关闭。")
+                self._forward_guest(sender, cid, raw_text, action_note=f"查看提醒状态({st_s})")
+            return
+
+        # 10. Guest's OWN Virtual Position Sizing: /equity & /risk (isolated!)
+        if cmd == "/equity" and raw_args:
+            try:
+                val = max(100.0, min(10_000_000.0, float(raw_args[0].lstrip("$"))))
+                g_updated, _ = guest_manager.mutate_guest(cid, lambda g: g.__setitem__("equity", round(val, 2)))
+                self._send_to(cid, f"💰 你的仓位计算资金已设为 <code>${g_updated['equity']:,.2f}</code>（仅用于你自己的股数建议）。")
+                self._forward_guest(sender, cid, raw_text, action_note=f"更新个人资金 ${g_updated['equity']:,.0f}")
+            except ValueError:
+                self._send_to(cid, "⚠️ 格式错误，例如: <code>/equity 50000</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="更新个人资金格式错误")
+            return
+
+        if cmd == "/risk" and raw_args:
+            try:
+                val = max(0.1, min(5.0, float(raw_args[0].rstrip("%"))))
+                g_updated, _ = guest_manager.mutate_guest(cid, lambda g: g.__setitem__("risk_pct", round(val, 2)))
+                self._send_to(cid, f"🛡️ 你的单笔风险比例已设为 <code>{g_updated['risk_pct']}%</code>。")
+                self._forward_guest(sender, cid, raw_text, action_note=f"更新个人风险 {g_updated['risk_pct']}%")
+            except ValueError:
+                self._send_to(cid, "⚠️ 格式错误，例如: <code>/risk 1.0</code>")
+                self._forward_guest(sender, cid, raw_text, action_note="更新个人风险格式错误")
+            return
+
+        # Fallback: unknown command — guide guest & silently forward exact text to Admin
+        self._send_to(cid, "💡 未识别该指令。直接发股票代码（如 <code>NVDA</code>）可查 7 周期趋势，或发 <code>/help</code> 查看全部功能。")
+        self._forward_guest(sender, cid, raw_text, action_note="未识别指令")
+
+    def _run_mtf_and_position_alerts(self, wl, positions, ctx, sess_tag, mtf_cache=None):
+        """检查管理员持仓防反弹/止损破位 + 监控池 7 周期强共振警报（内置 20m 防刷屏冷却，支持共享 mtf_cache）。"""
         if not mtf_trend_engine:
             return
+        cache = mtf_cache if isinstance(mtf_cache, dict) else {}
         targets = list(dict.fromkeys(list(positions.keys()) + list(wl)))
         for sym in targets:
             try:
-                res = mtf_trend_engine.analyze_symbol_mtf(sym, daily_bias=ctx["picks_map"].get(sym))
+                res = cache.get(sym)
+                if res is None:
+                    res = mtf_trend_engine.analyze_symbol_mtf(sym, daily_bias=ctx["picks_map"].get(sym))
+                    cache[sym] = res
                 if res.get("error"):
                     continue
                 px = res["price"]
@@ -1472,13 +2027,175 @@ class TelegramOrbBot:
             except Exception as e:
                 print(f"[MTF Bot] [{sym}] 扫描异常: {e}")
 
+    def _run_guest_alerts(self, ctx, sess_tag, mtf_cache=None):
+        """
+        Isolated per-guest background watchdog:
+        - Each guest receives alerts ONLY for THEIR OWN positions & watchlist.
+        - Reuses shared mtf_cache & 30-min news cache to keep VPS load minimal.
+        - Completely paused whenever /guests off is set.
+        """
+        if guest_manager is None or not mtf_trend_engine:
+            return
+        enabled, guests = guest_manager.list_all_guests()
+        if not enabled or not guests:
+            return
+
+        cache = mtf_cache if isinstance(mtf_cache, dict) else {}
+        for gcid, g in guests.items():
+            if not gcid or gcid == self.chat_id or not g.get("alerts_enabled", True):
+                continue
+            g_pos = g.get("positions") or {}
+            g_wl = g.get("watchlist") or []
+            g_targets = list(dict.fromkeys(list(g_pos.keys()) + list(g_wl)))[:12]
+            for sym in g_targets:
+                try:
+                    res = cache.get(sym)
+                    if res is None:
+                        res = mtf_trend_engine.analyze_symbol_mtf(sym, daily_bias=ctx["picks_map"].get(sym))
+                        cache[sym] = res
+                    if not res or res.get("error"):
+                        continue
+                    px = res["price"]
+
+                    # 1. Guest's OWN Position Watchdog (SL2 / Reversal / Bounce-SL1)
+                    if sym in g_pos:
+                        pos = g_pos[sym]
+                        pdir = pos["direction"]
+                        entry = float(pos["entry"])
+                        pnl = ((px - entry) / entry * 100.0) if pdir == "LONG" else ((entry - px) / entry * 100.0)
+                        rev = res["reversals"]["for_long" if pdir == "LONG" else "for_short"]
+                        st = res["stops"][pdir]
+                        hit_sl1 = (px >= st["sl1"]["price"]) if pdir == "SHORT" else (px <= st["sl1"]["price"])
+                        hit_sl2 = (px >= st["sl2"]["price"]) if pdir == "SHORT" else (px <= st["sl2"]["price"])
+
+                        if hit_sl2 and self._guest_can_alert(gcid, sym, f"POS_SL2_{pdir}", cooldown_sec=900):
+                            self._send_to(
+                                gcid,
+                                f"🚨 <b>【持仓硬止损警报 — {html.escape(sym)}】</b>\n"
+                                f"你的 <b>{pdir}</b> 持仓（成本 <code>${entry:.2f}</code> · 当前浮盈 <code>{pnl:+.2f}%</code>）已触及 <b>SL2 防洗盘止损 (${st['sl2']['price']:.2f})</b>！\n"
+                                f"• 现价: <code>${px:.2f}</code> ({sess_tag})\n"
+                                f"• 判定: {rev['badge']}\n"
+                                f"• 建议: {rev['action']}",
+                            )
+                        elif rev["level"] == "REVERSAL_CONFIRMED" and self._guest_can_alert(gcid, sym, f"POS_REV_{pdir}", cooldown_sec=1200):
+                            self._send_to(
+                                gcid,
+                                f"🔴 <b>【持仓确认往反方向走 — {html.escape(sym)}】</b>\n"
+                                f"持仓: <b>{pdir}</b> @ <code>${entry:.2f}</code> | 现价 <code>${px:.2f}</code> ({pnl:+.2f}%)\n"
+                                f"• 反向风险: <b>{rev['risk_score']}/100</b> — {rev['badge']}\n"
+                                f"• 依据: {'；'.join(rev['reasons'][:3])}\n"
+                                f"• 紧止损 SL1: <code>${st['sl1']['price']:.2f}</code> | 防洗盘 SL2: <code>${st['sl2']['price']:.2f}</code>\n"
+                                f"• 建议: {rev['action']}",
+                            )
+                        elif (rev["level"] == "BOUNCE_WARN" or hit_sl1) and self._guest_can_alert(gcid, sym, f"POS_BOUNCE_{pdir}", cooldown_sec=1200):
+                            self._send_to(
+                                gcid,
+                                f"🟡 <b>【持仓出现反弹/反抽迹象 — {html.escape(sym)}】</b>\n"
+                                f"持仓: <b>{pdir}</b> @ <code>${entry:.2f}</code> | 现价 <code>${px:.2f}</code> ({pnl:+.2f}%)\n"
+                                f"• 风险评分: <b>{rev['risk_score']}/100</b> — {rev['badge']}\n"
+                                f"• 依据: {'；'.join(rev['reasons'][:3])}\n"
+                                f"• 请盯紧 SL1 <code>${st['sl1']['price']:.2f}</code>（站破即减仓/止损）",
+                            )
+
+                    # 2. Guest's OWN Watchlist 7-TF Strong Resonance Alert
+                    st_l = (res.get("stops") or {}).get("LONG") or {}
+                    if res["pred_dir"] in ("STRONG_UP", "STRONG_DOWN") and (st_l.get("big_meat_ok", True) or sym in g_pos):
+                        kind = f"MTF_{res['pred_dir']}"
+                        if self._guest_can_alert(gcid, sym, kind, cooldown_sec=3600):
+                            dir_k = "LONG" if res["pred_dir"] == "STRONG_UP" else "SHORT"
+                            st_d = (res.get("stops") or {}).get(dir_k) or st_l
+                            self._send_to(
+                                gcid,
+                                f"🔥 <b>【关注股 7周期强共振提醒 — {html.escape(sym)}】</b> ({sess_tag})\n"
+                                f"{res['pred_zh']} | 现价 <code>${px:.2f}</code> ({res['chg_pct']:+.2f}%)\n"
+                                f"• 5周期得分: <code>{res['score_5tf']:+d}</code> ({res['bull_5']}多/{res['bear_5']}空) | 7周期: {res['bull_7']}多/{res['bear_7']}空\n"
+                                f"• 🎯 TP1: <code>${st_d.get('tp1', 0):.2f}</code> (+{st_d.get('tp1_pct', 0)}%) | TP2: <code>${st_d.get('tp2', 0):.2f}</code> (+{st_d.get('tp2_pct', 0)}%)\n"
+                                f"• 结论: {res['verdict_zh']}\n"
+                                f"发 <code>/check {html.escape(sym)}</code> 查看完整交易计划。",
+                            )
+
+                    # 3. Guest's OWN Risk-News Alert (30-min shared cache, 6h per-headline cooldown)
+                    news_items = guest_manager.fetch_cached_risk_news(sym, ttl_sec=1800)
+                    for item in news_items:
+                        if not item.get("risk_flag"):
+                            continue
+                        title = str(item.get("title") or "").strip()
+                        if not title:
+                            continue
+                        if self._guest_can_alert(gcid, sym, f"NEWS_{title[:40]}", cooldown_sec=21600):
+                            src = html.escape(str(item.get("source") or ""))
+                            pub = html.escape(str(item.get("published_utc") or ""))
+                            self._send_to(
+                                gcid,
+                                f"🚨 <b>【关注股风险新闻提醒 — {html.escape(sym)}】</b>\n"
+                                f"• {html.escape(title)}\n"
+                                f"• 来源: <i>{src} · {pub}</i>\n"
+                                f"发 <code>/news {html.escape(sym)}</code> 看完整新闻与 SEC 公告，<code>/check {html.escape(sym)}</code> 看止损位。",
+                            )
+                            break
+                except Exception as e:
+                    print(f"[Guests Alert] [{gcid}/{sym}] 异常: {e}")
+
+    def _run_scheduled_briefings(self, now_et, today_str, admin_wl, admin_positions, admin_brief_enabled):
+        """Send isolated 08:30 ET Morning & 16:15 ET Evening briefings to Admin & subscribed Guests."""
+        if guest_manager is None:
+            return
+        t = now_et.time()
+        if datetime.time(8, 30) <= t < datetime.time(8, 40):
+            slot, is_morning = "AM", True
+        elif datetime.time(16, 15) <= t < datetime.time(16, 25):
+            slot, is_morning = "PM", False
+        else:
+            return
+
+        # 1. Admin's own briefing
+        if admin_brief_enabled and self.chat_id:
+            akey = (today_str, slot, self.chat_id)
+            if akey not in self._brief_sent_keys:
+                self._brief_sent_keys.add(akey)
+                try:
+                    self._send(
+                        guest_manager.format_personal_briefing(
+                            is_morning=is_morning,
+                            user_watchlist=admin_wl,
+                            user_positions=admin_positions,
+                            live_quotes_fn=self._live_quotes_fn,
+                        )
+                    )
+                except Exception as e:
+                    print(f"[Briefing] Admin {slot} error: {e}")
+
+        # 2. Each subscribed Guest's strictly isolated briefing (only when /guests on)
+        enabled, guests = guest_manager.list_all_guests()
+        if not enabled or not guests:
+            return
+        for gcid, g in guests.items():
+            if not gcid or gcid == self.chat_id or not g.get("brief_enabled", True):
+                continue
+            gkey = (today_str, slot, gcid)
+            if gkey in self._brief_sent_keys:
+                continue
+            self._brief_sent_keys.add(gkey)
+            try:
+                msg = guest_manager.format_personal_briefing(
+                    is_morning=is_morning,
+                    user_watchlist=g.get("watchlist") or [],
+                    user_positions=g.get("positions") or {},
+                    live_quotes_fn=self._live_quotes_fn,
+                )
+                self._send_to(gcid, msg)
+            except Exception as e:
+                print(f"[Briefing] Guest {gcid} {slot} error: {e}")
+
     def scanner_loop(self):
         sess = get_session_status()
         pm = self.cfg.get("push_mode", "full")
+        g_state = "🟢 已开放" if (guest_manager and guest_manager.is_guests_enabled()) else "🔒 已关闭"
         self._send(
             f"🚀 <b>黄金雷达 × 7周期趋势 × ORB 全时段雷达已上线</b>\n"
             f"监控: <code>{', '.join(self.cfg['watchlist'])}</code> | 资金: <code>${self.cfg['equity']:,.0f}</code>\n"
             f"推送时段: <b>{'全时段 04:00–20:00 ET (盘前+盘中+盘后)' if pm == 'full' else '常规盘 09:30–16:00 ET'}</b> | {sess['dst_label']}\n"
+            f"访客模式: <b>{g_state}</b>（发 <code>/guests on|off</code> 切换）\n"
             f"24h 可随时发 <code>/check TSLA</code> 查走势与止损，发 <code>/pos SHORT TSLA 395</code> 开启持仓防轧空盯盘！"
         )
         while not self._stop.is_set():
@@ -1497,6 +2214,8 @@ class TelegramOrbBot:
                 self.pushed_keys.clear()
                 self.orb_announced.clear()
                 self.cooldown_map.clear()
+                self._guest_cooldown_map.clear()
+                self._brief_sent_keys.clear()
                 self.pre_reset_date = today_str
                 self._send(f"🌅 <b>美股新交易日盘前 ({today_str} 04:00 ET) 已启动</b>\n全时段 7周期 + ORB 监控已就绪。")
 
@@ -1523,6 +2242,10 @@ class TelegramOrbBot:
                 rp = self.cfg["risk_pct"]
                 use_gate = self.cfg["apply_risk_gate"]
                 push_mode = self.cfg.get("push_mode", "full")
+                admin_brief = bool(self.cfg.get("brief_enabled", True))
+
+            # Scheduled Morning (08:30 ET) & Evening (16:15 ET) isolated personal briefings
+            self._run_scheduled_briefings(now_et, today_str, wl, positions, admin_brief)
 
             in_full = datetime.time(4, 0) <= t < datetime.time(20, 0)
             in_rth = datetime.time(9, 45) <= t < datetime.time(16, 0)
@@ -1576,7 +2299,9 @@ class TelegramOrbBot:
             if now_ts - self.last_mtf_scan_ts >= self.mtf_interval:
                 self.last_mtf_scan_ts = now_ts
                 sess_tag = "盘前 ETH" if t < datetime.time(9, 30) else ("盘中 RTH" if t < datetime.time(16, 0) else "盘后 ETH")
-                self._run_mtf_and_position_alerts(wl, positions, ctx, sess_tag)
+                mtf_cache = {}
+                self._run_mtf_and_position_alerts(wl, positions, ctx, sess_tag, mtf_cache=mtf_cache)
+                self._run_guest_alerts(ctx, sess_tag, mtf_cache=mtf_cache)
 
             time.sleep(self.poll_interval)
 

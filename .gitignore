@@ -7,3 +7,6 @@ watchlist_config.json
 .env
 .moomoo/
 .venv/
+guests_state.json
+orb_config.json
+
