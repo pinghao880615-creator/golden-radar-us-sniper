@@ -499,6 +499,19 @@ def analyze_symbol_orb(
     last_confirmed_hm = None
     watch_note = None
 
+    # Compute 5-day Average Daily Range (ADR%) from available 5m bars for Big-Meat elasticity check
+    _by_date = {}
+    for _b in bars:
+        _d = _b["date"]
+        if _d not in _by_date:
+            _by_date[_d] = {"h": _b["h"], "l": _b["l"], "c": _b["c"]}
+        else:
+            _by_date[_d]["h"] = max(_by_date[_d]["h"], _b["h"])
+            _by_date[_d]["l"] = min(_by_date[_d]["l"], _b["l"])
+            _by_date[_d]["c"] = _b["c"]
+    _day_ranges = [((v["h"] - v["l"]) / v["c"]) * 100.0 for v in _by_date.values() if v["c"] > 0]
+    adr_pct = round(sum(_day_ranges) / len(_day_ranges), 2) if _day_ranges else 3.0
+
     def make_trade_plan(sig_type, direction, bar_row, stop_price, ref_note):
         entry = bar_row["c"]
         stop = round(stop_price, 2)
@@ -509,7 +522,19 @@ def analyze_symbol_orb(
         mult = _risk_gate_multiplier(risk_gate, direction, apply_risk_gate)
         eff_risk_usd = round(equity * (risk_pct / 100.0) * mult, 2)
         qty = int(math.floor(eff_risk_usd / risk_per_share)) if risk_per_share > 0 else 0
-        tp_2r = round(entry + rr_ratio * risk_per_share if direction == "LONG" else entry - rr_ratio * risk_per_share, 2)
+
+        # Big-Meat TP1 >= +3.8% ~ +7.5% & TP2 >= +7.5% ~ +14.0% (no 0.7%-1.5% mosquito-leg targets!)
+        tp1_floor_pct = max(3.8, min(7.5, adr_pct * 1.25))
+        tp1_dist = max(rr_ratio * risk_per_share, entry * (tp1_floor_pct / 100.0))
+        tp2_dist = max(2.0 * tp1_dist, entry * 0.078)
+        tp1 = round(entry + tp1_dist if direction == "LONG" else max(0.01, entry - tp1_dist), 2)
+        tp2 = round(entry + tp2_dist if direction == "LONG" else max(0.01, entry - tp2_dist), 2)
+        tp_2r = tp1  # Backward-compatible field upgraded to Big-Meat TP1
+        tp1_pct = round(abs(tp1 - entry) / entry * 100.0, 2) if entry > 0 else 0.0
+        tp2_pct = round(abs(tp2 - entry) / entry * 100.0, 2) if entry > 0 else 0.0
+        rr_tp1 = round(abs(tp1 - entry) / risk_per_share, 1) if risk_per_share > 0 else 2.0
+        big_meat_ok = bool(adr_pct >= 2.5 and tp1_pct >= 3.5)
+
         risk_pct_price = round(risk_per_share / entry * 100.0, 2) if entry > 0 else 0.0
         pos_value = round(qty * entry, 2)
 
@@ -532,6 +557,13 @@ def analyze_symbol_orb(
             "entry": round(entry, 2),
             "stop": stop,
             "tp_2r": tp_2r,
+            "tp1": tp1,
+            "tp1_pct": tp1_pct,
+            "tp2": tp2,
+            "tp2_pct": tp2_pct,
+            "rr_tp1": rr_tp1,
+            "adr_pct": adr_pct,
+            "big_meat_ok": big_meat_ok,
             "risk_per_share": round(risk_per_share, 2),
             "risk_pct_price": risk_pct_price,
             "pos_mult": mult,
@@ -988,11 +1020,18 @@ class TelegramOrbBot:
                 f"• 🌡️ 反向风险: {rev['badge']} ({rev['risk_score']}/100)\n"
                 f"• 🛡️ 结构三级止损: SL1 <code>${st['sl1']['price']:.2f}</code> | SL2 <code>${st['sl2']['price']:.2f}</code> | 底线 <code>${st['sl3']['price']:.2f}</code>"
             )
+        tp1_p = ev.get("tp1", ev["tp_2r"])
+        tp1_pct = ev.get("tp1_pct", round(abs(tp1_p - ev["entry"]) / ev["entry"] * 100, 2) if ev["entry"] > 0 else 0)
+        tp2_p = ev.get("tp2", tp1_p)
+        tp2_pct = ev.get("tp2_pct", round(abs(tp2_p - ev["entry"]) / ev["entry"] * 100, 2) if ev["entry"] > 0 else 0)
+        rr1 = ev.get("rr_tp1", 2.0)
+        bm_tag = f"🥩 大肉弹性 (ADR {ev.get('adr_pct', 0)}%)" if ev.get("big_meat_ok", True) else f"⚠️ 低弹性 (ADR {ev.get('adr_pct', 0)}%)"
         return (
             f"<b>{title} — {sym}</b>\n"
             f"• 确认时间: <code>{ev['hm']} ET</code> | 收盘价: <code>${ev['entry']:.2f}</code> (VWAP <code>${ev['vwap']:.2f}</code>)\n"
             f"• 建议股数: <b>{ev['qty']} 股</b> (仓位系数 <code>{ev['pos_mult']}x</code> · 风险 <code>${ev['risk_usd']:,.0f}</code>){lev_note}\n"
-            f"• 抗洗盘止损: <code>${ev['stop']:.2f}</code> (-{ev['risk_pct_price']:.2f}%) | 参考 2R: <code>${ev['tp_2r']:.2f}</code>\n"
+            f"• 抗洗盘止损: <code>${ev['stop']:.2f}</code> (-{ev['risk_pct_price']:.2f}%) | {bm_tag}\n"
+            f"• 🎯 大肉 TP1: <code>${tp1_p:.2f}</code> (+{tp1_pct:.2f}% · {rr1}R) | TP2: <code>${tp2_p:.2f}</code> (+{tp2_pct:.2f}%)\n"
             f"• 共振状态: {ev['resonance_zh']}\n"
             f"• 依据: {ev['note']}{mtf_line}"
         )
@@ -1409,14 +1448,18 @@ class TelegramOrbBot:
                         f"发送 <code>/check {sym}</code> 查看完整 7 周期明细。"
                     )
 
-                # 3. Watchlist 7-TF Strong Resonance Alert (Full Session 04:00-20:00 ET)
-                if res["pred_dir"] in ("STRONG_UP", "STRONG_DOWN"):
+                # 3. Watchlist 7-TF Strong Resonance Alert (Full Session 04:00-20:00 ET, Big-Meat Elasticity Gate!)
+                st_l = (res.get("stops") or {}).get("LONG") or {}
+                if res["pred_dir"] in ("STRONG_UP", "STRONG_DOWN") and (st_l.get("big_meat_ok", True) or sym in positions):
                     kind = f"MTF_{res['pred_dir']}"
                     if self._can_alert(sym, kind, cooldown_sec=3600):
+                        dir_k = "LONG" if res["pred_dir"] == "STRONG_UP" else "SHORT"
+                        st_d = (res.get("stops") or {}).get(dir_k) or st_l
                         self._send(
-                            f"🔥 <b>【7周期强共振趋势 — {sym}】</b> ({sess_tag})\n"
+                            f"🔥 <b>【7周期强共振大肉趋势 — {sym}】</b> ({sess_tag})\n"
                             f"{res['pred_zh']} | 现价 <code>${px:.2f}</code> ({res['chg_pct']:+.2f}%)\n"
                             f"• 5周期得分: <code>{res['score_5tf']:+d}</code> ({res['bull_5']}多/{res['bear_5']}空) | 7周期: {res['bull_7']}多/{res['bear_7']}空\n"
+                            f"• 🎯 大肉 TP1: <code>${st_d.get('tp1', 0):.2f}</code> (+{st_d.get('tp1_pct', 0)}%) | TP2: <code>${st_d.get('tp2', 0):.2f}</code> (+{st_d.get('tp2_pct', 0)}%)\n"
                             f"• 🌀 {ch.get('kell_zh', '')} | 📏 ADR {ch.get('adr20_pct', 0)}%\n"
                             f"• 结论: {res['verdict_zh']}\n"
                             f"发送 <code>/check {sym}</code> 查看完整 7 周期明细与三级止损价。"
@@ -1515,6 +1558,9 @@ class TelegramOrbBot:
                             ev_key = (today_str, sym, ev["type"], ev["hm"])
                             if ev_key not in self.pushed_keys:
                                 self.pushed_keys.add(ev_key)
+                                # Big-Meat Gate: skip low-elasticity (<2.5% ADR / <3.5% TP1) stocks unless user holds an active position
+                                if not ev.get("big_meat_ok", True) and sym not in positions:
+                                    continue
                                 mtf_res = mtf_trend_engine.analyze_symbol_mtf(sym, daily_bias=ctx["picks_map"].get(sym)) if mtf_trend_engine else None
                                 self._send(self._format_signal_msg(sym, ev, res, mtf_res=mtf_res))
                     except Exception as e:

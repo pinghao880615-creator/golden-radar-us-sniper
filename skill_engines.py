@@ -951,7 +951,7 @@ def run_empirical_playbook_backtest(daily_data, slow_turtles, rsi_fn, build_plan
             if not (ema20 and ma50 and ma150 and atr14):
                 continue
             atr_pct = (atr14 / c) * 100.0
-            if atr_pct < 2.2 or atr_pct > 7.2:
+            if atr_pct < 2.6 or atr_pct > 7.8:
                 continue
 
             has_red_tri_3 = any(ind["sksd_death"][j] or ind["sell_cnt"][j] == 9 for j in range(max(0, i - 2), i + 1))
@@ -1262,9 +1262,11 @@ def cio_evaluate_pick(
     elif event_radar:
         evidence_points.append(f"事件排雷: {event_radar['summary']}")
 
-    # P1: Hard High-Profitability & Real Empirical Backtest Expectancy Gate
-    if plan["tp1_pct"] < 3.5 or plan["tp2_pct"] < 7.0:
-        return False, f"P1 PROFIT_GATE: TP1({plan['tp1_pct']}%) < 3.5% 蚊子腿拦截", None
+    # P1: Hard High-Profitability & Real Empirical Backtest Expectancy Gate (TP1 >= 4.0% / TP2 >= 8.0%)
+    if plan["tp1_pct"] < 4.0 or plan["tp2_pct"] < 8.0:
+        return False, f"P1 PROFIT_GATE: TP1({plan['tp1_pct']}%) < 4.0% 或 TP2({plan['tp2_pct']}%) < 8.0% 蚊子腿拦截", None
+    if pick.get("atr_pct") is not None and pick["atr_pct"] < 2.5:
+        return False, f"P1 ELASTICITY_GATE: 日均波动 ATR({pick['atr_pct']}%) < 2.5% 弹性不足拦截", None
 
     pb_n = (pb_bt_stats or {}).get("trades", 0)
     pb_wr = (pb_bt_stats or {}).get("win_rate", 0.0)

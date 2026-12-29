@@ -633,20 +633,21 @@ def check_earnings_within_5d(fund):
 
 
 def build_c_plus_plan(direction, price, trigger, raw_sl, atr14, ema20_30m, atr_30m, risk_gate, is_high_vol):
-    """Build Swing >=5% 口径 C+ Pro execution levels (noise-resistant stop + >=5% TP1/TP2 targets)."""
-    # Noise-resistant swing 1R: 3.2% - 5.8% (>= 1.15 * ATR14) so normal 15m noise doesn't sweep SL
-    min_r = max(trigger * 0.032, (atr14 or trigger * 0.032) * 1.15)
-    max_r = trigger * 0.058
+    """Build Swing >=4.8%-8%+ Big-Meat 口径 C+ Pro execution levels (noise-resistant stop + >=4.8% TP1 / >=9% TP2)."""
+    # Noise-resistant swing 1R: 3.6% - 6.2% (>= 1.15 * ATR14) so normal 15m noise doesn't sweep SL
+    # Guarantees TP1 (1.35R) is ALWAYS >= +4.86% ~ +8.37% and TP2 (2.50R) is ALWAYS >= +9.0% ~ +15.5%
+    min_r = max(trigger * 0.036, (atr14 or trigger * 0.036) * 1.15)
+    max_r = trigger * 0.062
 
     if direction == "LONG":
         dist = abs(trigger - raw_sl)
         r_val = max(min_r, min(max(dist, min_r), max_r))
         sl = round(trigger - r_val, 2)
-        tp1 = round(trigger + 1.25 * r_val, 2)       # ~5.0% - 7.2% first target (lock 40%)
+        tp1 = round(trigger + 1.35 * r_val, 2)       # >= +4.86% - 8.37% Big-Meat first target (lock 40%)
         breathe_sl = round(trigger - 0.25 * r_val, 2)
-        lock_trig = round(trigger + 1.65 * r_val, 2)
-        lock_sl = round(trigger + 0.30 * r_val, 2)
-        tp2 = round(trigger + 2.40 * r_val, 2)       # ~8.0% - 13.9% main swing target (lock 35%)
+        lock_trig = round(trigger + 1.75 * r_val, 2)
+        lock_sl = round(trigger + 0.35 * r_val, 2)
+        tp2 = round(trigger + 2.50 * r_val, 2)       # >= +9.0% - 15.5% main swing target (lock 35%)
         left_low = round(sl * 1.005, 2)
         left_high = round(min(price, trigger) * 0.996, 2)
         if left_low > left_high:
@@ -655,19 +656,19 @@ def build_c_plus_plan(direction, price, trigger, raw_sl, atr14, ema20_30m, atr_3
         dist = abs(raw_sl - trigger)
         r_val = max(min_r, min(max(dist, min_r), max_r))
         sl = round(trigger + r_val, 2)
-        tp1 = round(trigger - 1.25 * r_val, 2)       # ~5.0% - 7.2% first target (lock 40%)
+        tp1 = round(trigger - 1.35 * r_val, 2)       # >= +4.86% - 8.37% Big-Meat first target (lock 40%)
         breathe_sl = round(trigger + 0.25 * r_val, 2)
-        lock_trig = round(trigger - 1.65 * r_val, 2)
-        lock_sl = round(trigger - 0.30 * r_val, 2)
-        tp2 = round(trigger - 2.40 * r_val, 2)       # ~8.0% - 13.9% main swing target (lock 35%)
+        lock_trig = round(trigger - 1.75 * r_val, 2)
+        lock_sl = round(trigger - 0.35 * r_val, 2)
+        tp2 = round(trigger - 2.50 * r_val, 2)       # >= +9.0% - 15.5% main swing target (lock 35%)
         left_low = round(max(price, trigger) * 1.004, 2)
         left_high = round(sl * 0.995, 2)
         if left_low > left_high:
             left_low, left_high = round(trigger * 1.005, 2), round(sl, 2)
 
     risk_pct = round((r_val / trigger) * 100, 2)
-    tp1_pct = round((1.25 * r_val / trigger) * 100, 2)
-    tp2_pct = round((2.40 * r_val / trigger) * 100, 2)
+    tp1_pct = round((1.35 * r_val / trigger) * 100, 2)
+    tp2_pct = round((2.50 * r_val / trigger) * 100, 2)
 
     # Market Risk Gate Dynamic Position Sizing Multiplier
     if risk_gate == "RED":
@@ -1072,8 +1073,8 @@ def main():
         if ma50 is None or ma150 is None or ema20 is None:
             continue
 
-        # >=5% Swing Elasticity Filter: MUST have 2.2% <= ATR% <= 7.2% (no dead turtles, no crazy ±10% gap lottery)
-        if atr_pct < 2.2 or atr_pct > 7.2:
+        # >=4.5%-8%+ Big-Meat Swing Elasticity Filter: MUST have 2.6% <= ATR% <= 7.8% (eliminates 1-2% sluggish stocks!)
+        if atr_pct < 2.6 or atr_pct > 7.8:
             continue
 
         ret5 = ((c / bars[max(0, i - 5)]["c"] - 1) * 100.0) if i >= 5 else 0.0
@@ -1382,6 +1383,7 @@ def main():
             "expiry_rule": expiry_rule,
             "price": round(c, 2),
             "chg_pct": chg_pct,
+            "atr_pct": round((atr14 / c) * 100.0, 2) if c > 0 else 0.0,
             "rvol": ind["rvol"][i],
             "rsmacd": round(ind["rsmacd"][i] or 50.0, 1),
             "ma50": round(ind["ma50"][i] or ind["ema20"][i] or c, 2),

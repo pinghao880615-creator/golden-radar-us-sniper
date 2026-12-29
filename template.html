@@ -939,11 +939,11 @@
       const qb = document.getElementById("quality-banner");
       const eliteCnt = (DATA.elite_picks || []).length;
       if (qb) {
-        qb.innerHTML = `🏆 <strong class="text-[var(--foreground)]">15-Skill CIO 每日严选模式（强制 TP1 ≥ 3.5%–6%+ · 高胜率高盈亏比）：</strong>今日从 ${DATA.universe_count} 只美股经「P0 SEC 8-K/财报否决 + P1 跨市场门控 + 四维结构(VCP/OBV/AVWAP) + 期权链 GEX/MaxPain + 反向DCF安全边际 + PIT Alpha 排名」严选出 <strong class="text-[var(--primary)]">${eliteCnt} 只核心精英标的</strong>（候补池：${DATA.longs.length} 多 / ${DATA.shorts.length} 空，同板块上限 2 只，宁缺毋滥）。`;
+        qb.innerHTML = `🏆 <strong class="text-[var(--foreground)]">15-Skill CIO 每日严选模式（强制真大肉 TP1 ≥ 4.8%–8%+ · 日均波动 ATR≥2.6% · 彻底剔除 1–2% 蚊子腿）：</strong>今日从 ${DATA.universe_count} 只美股经「P0 SEC 8-K/财报否决 + P1 跨市场门控 + 四维结构(VCP/OBV/AVWAP) + 期权链 GEX/MaxPain + 反向DCF安全边际 + PIT Alpha 排名」严选出 <strong class="text-[var(--primary)]">${eliteCnt} 只核心精英标的</strong>（候补池：${DATA.longs.length} 多 / ${DATA.shorts.length} 空，同板块上限 2 只，宁缺毋滥）。`;
       }
       const grid = document.getElementById("picks-grid");
       if (!list.length) {
-        grid.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-[var(--muted-foreground)] bg-[var(--card)] rounded-xl border border-[var(--border)]">当前筛选条件下暂无符合高胜率与 TP1≥3.5% 门槛的标的，请切换方向或耐心空仓观望。</div>`;
+        grid.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-[var(--muted-foreground)] bg-[var(--card)] rounded-xl border border-[var(--border)]">当前筛选条件下暂无符合高胜率与真大肉 TP1≥4.8% 门槛的标的，请切换方向或耐心空仓观望。</div>`;
         return;
       }
 
@@ -1150,9 +1150,9 @@
         ["右侧触发价", `$${p.plan.trigger.toFixed(2)}`, "var(--primary)"],
         ["硬止损 SL (1R)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "var(--error)"],
         ["呼吸止损 (-0.25R)", `$${p.plan.breathe_sl.toFixed(2)}`, "var(--warning)"],
-        ["1.65R 推稳赚 (+0.3R)", `$${p.plan.lock_sl.toFixed(2)}`, "var(--success)"],
-        ["TP1 (1.25R 锁40%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "var(--success)"],
-        ["TP2 (2.4R 锁35%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "var(--success)"],
+        ["1.75R 推稳赚 (+0.35R)", `$${p.plan.lock_sl.toFixed(2)}`, "var(--success)"],
+        ["TP1 (1.35R 锁40%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "var(--success)"],
+        ["TP2 (2.5R 锁35%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "var(--success)"],
         ["50MA / 150MA", `$${p.ma50.toFixed(1)} / $${p.ma150.toFixed(1)}`, p.ma50 > p.ma150 ? "var(--success)" : "var(--error)"],
         ["RSMACD 动能", `${p.rsmacd} (${p.rsmacd > 50 ? '强势区' : '弱势区'})`, p.rsmacd > 50 ? "var(--success)" : "var(--error)"],
         ["30m 尾仓追踪线", p.plan.ema20_30m ? `EMA20 $${p.plan.ema20_30m.toFixed(2)}` : "30m EMA20", "var(--foreground)"],
@@ -1174,16 +1174,16 @@
         ["左侧支撑区", p.plan.left_zone, "缩量回踩均线/箱底企稳走出 Higher Low", "30m 放量跌破区间下沿且反抽不回，取消计划"],
         ["右侧触发位 (进场)", `$${p.plan.trigger.toFixed(2)}`, "放量 RVOL≥1.2 或 15m 实体≥40% 收盘站稳触发价上方", "长上影假突破或跳空越过 TP1 不追单"],
         ["硬止损价 (SL)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "触及立即 Stop-Market 全平认错，绝不死等日线", "严禁向下移动止损或摊平扛单"],
-        ["TP1 锁首利 (1.25R · ≥5%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "卖出 40% 落袋，剩余 60% 止损推至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "未到 0.9R 前若 30m 放量破位提前减仓"],
-        ["保护升级 (1.4R)", `$${p.plan.lock_trig.toFixed(2)}`, "价格脱离成本区，剩余 60% 止损推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.2R)", "锁死底线净利与佣金，杜绝盈利变亏损"],
-        ["TP2 主波段 (2.4R · 8-13%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再卖 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘跌破 EMA20 或回撤 2×ATR 尾仓全平"]
+        ["TP1 锁首利 (1.35R · ≥4.8%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "卖出 40% 落袋，剩余 60% 止损推至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "未达 TP1 前若 30m 放量破位提前减仓"],
+        ["保护升级 (1.75R)", `$${p.plan.lock_trig.toFixed(2)}`, "价格脱离成本区，剩余 60% 止损推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.35R)", "锁死底线净利与佣金，杜绝盈利变亏损"],
+        ["TP2 主波段 (2.5R · ≥9%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再卖 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘跌破 EMA20 或回撤 2×ATR 尾仓全平"]
       ] : [
         ["左侧阻力区", p.plan.left_zone, "无量反抽受阻于 50MA/EMA20 压制、高点下移", "放量站回阻力区上方，说明空头结构破坏"],
         ["右侧做空触发位", `$${p.plan.trigger.toFixed(2)}`, "放量 RVOL≥1.2 或 15m 实体≥40% 收盘有效跌破触发价", "跳空直接越过 TP1 不低位追空"],
         ["硬止损价 (SL)", `$${p.plan.sl.toFixed(2)} (-${p.plan.risk_pct}%)`, "反抽触及 SL 立即止损回补，防高 VIX 逼空反抽", "严禁扛空单或盲目加仓补空"],
-        ["TP1 锁首利 (1.25R · ≥5%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "平空 40% 落袋，剩余 60% 止损下移至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "给行情留 0.3R 抗毛刺呼吸空间，防洗盘"],
-        ["保护升级 (1.4R)", `$${p.plan.lock_trig.toFixed(2)}`, "跌势确立，剩余 60% 止损下推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.2R)", "锁定绝对净盈利，立于不败之地"],
-        ["TP2 主跌浪 (2.4R · 8-13%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再平 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘站回 EMA20 或反弹 2×ATR 尾仓全平"]
+        ["TP1 锁首利 (1.35R · ≥4.8%)", `$${p.plan.tp1.toFixed(2)} (+${p.plan.tp1_pct}%)`, "平空 40% 落袋，剩余 60% 止损下移至呼吸位 $" + p.plan.breathe_sl.toFixed(2), "给行情留 0.25R 抗毛刺呼吸空间，防洗盘"],
+        ["保护升级 (1.75R)", `$${p.plan.lock_trig.toFixed(2)}`, "跌势确立，剩余 60% 止损下推至 $" + p.plan.lock_sl.toFixed(2) + " (+0.35R)", "锁定绝对净盈利，立于不败之地"],
+        ["TP2 主跌浪 (2.5R · ≥9%)", `$${p.plan.tp2.toFixed(2)} (+${p.plan.tp2_pct}%)`, "再平 35%（累计落袋 75%），留 25% 追踪 30m EMA20 / 2×ATR", "30m 收盘站回 EMA20 或反弹 2×ATR 尾仓全平"]
       ];
 
       document.getElementById("chart-levels-tbody").innerHTML = lvlRows.map(r => `
@@ -1466,16 +1466,16 @@
       const s3 = Math.max(0, shares - s1 - s2);
 
       const sign = dir === "LONG" ? 1 : -1;
-      const tp1 = trig + sign * 1.25 * rVal;
+      const tp1 = trig + sign * 1.35 * rVal;
       const breatheSl = trig - sign * 0.25 * rVal;
-      const lockTrig = trig + sign * 1.65 * rVal;
-      const lockSl = trig + sign * 0.30 * rVal;
-      const tp2 = trig + sign * 2.40 * rVal;
+      const lockTrig = trig + sign * 1.75 * rVal;
+      const lockSl = trig + sign * 0.35 * rVal;
+      const tp2 = trig + sign * 2.50 * rVal;
 
-      const pnl1 = s1 * 1.25 * rVal;
-      const pnl2 = s2 * 2.40 * rVal;
+      const pnl1 = s1 * 1.35 * rVal;
+      const pnl2 = s2 * 2.50 * rVal;
       const pnlMinIfBreathe = pnl1 - (shares - s1) * 0.25 * rVal;
-      const pnlMinIfLock = pnl1 + (shares - s1) * 0.30 * rVal;
+      const pnlMinIfLock = pnl1 + (shares - s1) * 0.35 * rVal;
 
       summaryEl.innerHTML = [
         ["建议开仓总股数", `${shares} 股`, `仓位系数 ${mult.toFixed(2)}x`],
@@ -1499,15 +1499,15 @@
           <p>等盘中 15m 放量（RVOL≥1.2）或实体≥40% 收盘${dir === 'LONG' ? '站稳' : '跌穿'} <strong class="font-mono">$${trig.toFixed(2)}</strong> 后${act} <strong>${shares} 股</strong>。同时立刻挂全仓硬止损单（Stop-Market）于 <strong class="font-mono" style="color:var(--error)">$${sl.toFixed(2)}</strong>（最大亏损封顶 $${actualRiskUsd.toFixed(0)}）。</p>
         </div>
         <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
-          <div class="font-bold" style="color:var(--success)">步骤 B · 到达 TP1 ($${tp1.toFixed(2)} / 1.25R · ≥5%) → 先落袋 40% + 呼吸防洗盘</div>
-          <p>${cls} <strong>${s1} 股</strong>（落袋 <strong class="font-mono">+$${pnl1.toFixed(0)}</strong>），并把剩余 <strong>${shares - s1} 股</strong> 的止损单移至 <strong class="font-mono" style="color:var(--warning)">$${breatheSl.toFixed(2)} (-0.3R)</strong>。即使遇到毛刺回踩扫损，整笔净盈亏约 <strong class="font-mono">${pnlMinIfBreathe >= 0 ? '+' : ''}$${pnlMinIfBreathe.toFixed(0)}</strong>，几乎零风险却抗洗盘！</p>
+          <div class="font-bold" style="color:var(--success)">步骤 B · 到达 TP1 ($${tp1.toFixed(2)} / 1.35R · ≥4.8%) → 先落袋 40% + 呼吸防洗盘</div>
+          <p>${cls} <strong>${s1} 股</strong>（落袋 <strong class="font-mono">+$${pnl1.toFixed(0)}</strong>），并把剩余 <strong>${shares - s1} 股</strong> 的止损单移至 <strong class="font-mono" style="color:var(--warning)">$${breatheSl.toFixed(2)} (-0.25R)</strong>。即使遇到毛刺回踩扫损，整笔净盈亏约 <strong class="font-mono">${pnlMinIfBreathe >= 0 ? '+' : ''}$${pnlMinIfBreathe.toFixed(0)}</strong>，几乎零风险却抗洗盘！</p>
         </div>
         <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
-          <div class="font-bold" style="color:var(--success)">步骤 C · 到达 1.4R ($${lockTrig.toFixed(2)}) → 止损推至 +0.2R 绝对稳赚</div>
+          <div class="font-bold" style="color:var(--success)">步骤 C · 到达 1.75R ($${lockTrig.toFixed(2)}) → 止损推至 +0.35R 绝对稳赚</div>
           <p>价格脱离成本区后，将剩余 <strong>${shares - s1} 股</strong> 止损推至 <strong class="font-mono">$${lockSl.toFixed(2)}</strong>，此时最坏情况也锁定净赚 <strong class="font-mono">+$${pnlMinIfLock.toFixed(0)}</strong>！</p>
         </div>
         <div class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
-          <div class="font-bold" style="color:var(--success)">步骤 D · 到达 TP2 ($${tp2.toFixed(2)} / 2.4R · 8-13%) → 再锁 35%，留 25% 吃大肉</div>
+          <div class="font-bold" style="color:var(--success)">步骤 D · 到达 TP2 ($${tp2.toFixed(2)} / 2.5R · ≥9%) → 再锁 35%，留 25% 吃大肉</div>
           <p>${cls} <strong>${s2} 股</strong>（再落袋 <strong class="font-mono">+$${pnl2.toFixed(0)}</strong>）；最后 <strong>${s3} 股</strong> 撤销止盈天花板，跟着 <strong>30m EMA20</strong> 或 <strong>2×ATR(30m)</strong> 移动止盈吃完整主升/主跌浪！</p>
         </div>
       `;
@@ -2217,7 +2217,7 @@
         ["建议操作股数", qtyLabel, sz.posVal > equity ? "var(--warning)" : "var(--foreground)"],
         ["参考入场价", sig ? `$${sig.entry.toFixed(2)} (${sig.hm} ET)` : "-", "var(--foreground)"],
         ["抗洗盘止损价", sig ? `$${sig.stop.toFixed(2)} (-${sig.risk_pct_price}%)` : "-", "var(--error)"],
-        ["参考 2R 止盈", sig ? `$${sig.tp_2r.toFixed(2)}` : "-", "var(--success)"],
+        ["🎯 大肉 TP1 / TP2", sig ? `$${Number(sig.tp1 || sig.tp_2r).toFixed(2)} (+${Number(sig.tp1_pct || (Math.abs((sig.tp1 || sig.tp_2r) - sig.entry)/sig.entry*100)).toFixed(1)}%)${sig.tp2 ? ` · TP2 $${Number(sig.tp2).toFixed(2)} (+${Number(sig.tp2_pct || 0).toFixed(1)}%)` : ""}` : "-", "var(--success)"],
         ["截至12点模拟结果", outLabel, out && out.pnl_pct > 0 ? "var(--success)" : out && out.pnl_pct < 0 ? "var(--error)" : "var(--muted-foreground)"]
       ];
       document.getElementById("orb-detail-rows").innerHTML = rows.map(([k, v, col]) => `
@@ -2233,12 +2233,15 @@
         ${evs.length ? evs.map(e => {
           const esz = calcOrbSizing(e);
           const col = e.direction === "LONG" ? "var(--success)" : "var(--error)";
+          const tp1v = Number(e.tp1 || e.tp_2r || 0);
+          const tp1p = Number(e.tp1_pct || (e.entry ? Math.abs(tp1v - e.entry)/e.entry*100 : 0)).toFixed(1);
+          const bmTag = e.big_meat_ok === false ? " · ⚠️低弹性" : " · 🥩大肉";
           return `<div class="p-2 rounded border border-[var(--border)] bg-[var(--card)] space-y-0.5">
             <div class="flex items-center justify-between font-mono font-semibold" style="color:${col}">
-              <span>${e.type} @ ${e.hm} ET</span>
+              <span>${e.type} @ ${e.hm} ET${bmTag}</span>
               <span>${esz.qty} 股</span>
             </div>
-            <div class="font-mono text-[11px]">进 $${e.entry.toFixed(2)} | 损 $${e.stop.toFixed(2)} | 2R $${e.tp_2r.toFixed(2)}</div>
+            <div class="font-mono text-[11px]">进 $${e.entry.toFixed(2)} | 损 $${e.stop.toFixed(2)} | TP1 $${tp1v.toFixed(2)} (+${tp1p}%)</div>
             <div class="text-[11px] text-[var(--muted-foreground)]">${e.resonance_zh}</div>
           </div>`;
         }).join("") : `<div class="text-[var(--muted-foreground)]">${item.watch_note || "当日交易窗口内未出现符合 ORB + VWAP 双确认的突破信号（空仓保护本金）。"}</div>`}
@@ -2317,8 +2320,8 @@
               <strong class="text-[var(--error)]">$${sig.stop.toFixed(2)}</strong>
             </div>
             <div class="p-1.5 rounded bg-[var(--background)] border border-[var(--border)]">
-              <span class="text-[var(--muted-foreground)] block">2R 止盈</span>
-              <strong class="text-[var(--success)]">$${sig.tp_2r.toFixed(2)}</strong>
+              <span class="text-[var(--muted-foreground)] block">大肉 TP1</span>
+              <strong class="text-[var(--success)]">$${Number(sig.tp1 || sig.tp_2r).toFixed(2)} <span class="text-[10px]">(+${Number(sig.tp1_pct || (sig.entry ? Math.abs((sig.tp1 || sig.tp_2r) - sig.entry)/sig.entry*100 : 0)).toFixed(1)}%)</span></strong>
             </div>
           </div>` : `
           <div class="text-[11px] text-[var(--muted-foreground)] bg-[var(--background)] rounded-lg px-2.5 py-2 border border-[var(--border)]">
@@ -2832,9 +2835,9 @@
           </div>
 
           <div class="lg:col-span-6 rounded-xl border border-[var(--border)] p-3.5 bg-[var(--background)] space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
               <span class="text-xs font-bold">${side === "SHORT" ? "🛡️ 做空(买跌) 三级精准止损阶梯（含 1×ADR 质检）" : "🛡️ 做多(买涨) 三级精准止损阶梯（含 1×ADR 质检）"}</span>
-              <span class="text-[11px] font-mono text-[var(--muted-foreground)]">参考 1.5R $${st.tp1.toFixed(2)} · 2R $${st.tp2.toFixed(2)}</span>
+              <span class="text-[11px] font-mono" style="color:var(--success)">🎯 大肉 TP1 $${st.tp1.toFixed(2)} (+${Number(st.tp1_pct || (item.price ? Math.abs(st.tp1 - item.price)/item.price*100 : 0)).toFixed(1)}%) · TP2 $${st.tp2.toFixed(2)} (+${Number(st.tp2_pct || (item.price ? Math.abs(st.tp2 - item.price)/item.price*100 : 0)).toFixed(1)}%)${st.big_meat_ok === false ? ' · <span style="color:var(--warning)">⚠️低弹性</span>' : ''}</span>
             </div>
             <div class="space-y-2 text-xs">
               ${[
@@ -3172,12 +3175,14 @@
       const rDist = Math.max(0.05, Math.abs(trigger - sl));
       const riskPct = trigger > 0 ? +((rDist / trigger) * 100).toFixed(2) : 4.5;
       const mult = effDir === "LONG" ? 1 : -1;
-      const tp1_09 = trigger ? +(trigger + mult * 0.9 * rDist).toFixed(2) : 0;
-      const tp1_1r = trigger ? +(trigger + mult * 1.0 * rDist).toFixed(2) : 0;
-      const breathe_sl = trigger ? +(trigger - mult * 0.3 * rDist).toFixed(2) : 0;
-      const lock_14_trig = trigger ? +(trigger + mult * 1.4 * rDist).toFixed(2) : 0;
-      const lock_14_sl = trigger ? +(trigger + mult * 0.2 * rDist).toFixed(2) : 0;
-      const tp2 = trigger ? +(trigger + mult * 2.0 * rDist).toFixed(2) : 0;
+      const tp1_09 = trigger ? +(trigger + mult * Math.max(1.15 * rDist, trigger * 0.042)).toFixed(2) : 0;
+      const tp1_1r = trigger ? +(trigger + mult * Math.max(1.30 * rDist, trigger * 0.048)).toFixed(2) : 0;
+      const breathe_sl = trigger ? +(trigger - mult * 0.25 * rDist).toFixed(2) : 0;
+      const lock_14_trig = trigger ? +(trigger + mult * 1.65 * rDist).toFixed(2) : 0;
+      const lock_14_sl = trigger ? +(trigger + mult * 0.30 * rDist).toFixed(2) : 0;
+      const tp2 = trigger ? +(trigger + mult * Math.max(2.40 * rDist, trigger * 0.090)).toFixed(2) : 0;
+      const tp1Pct = trigger > 0 ? +(Math.abs(tp1_1r - trigger) / trigger * 100).toFixed(2) : 4.8;
+      const tp2Pct = trigger > 0 ? +(Math.abs(tp2 - trigger) / trigger * 100).toFixed(2) : 9.0;
       const weakBounce = Boolean(price > 0 && ma50 < ma150);
       const hasStaticMetrics = Boolean(price > 0);
       const fhNews = (fhExtra && fhExtra.news) || [];
@@ -3242,8 +3247,8 @@
           left_low: price ? +(effDir === "LONG" ? price * 0.975 : price * 1.01).toFixed(2) : 0,
           left_high: price ? +(effDir === "LONG" ? price * 0.992 : price * 1.025).toFixed(2) : 0,
           trigger, sl, risk_pct: riskPct, tp1_09, tp1_1r,
-          tp1_pct: riskPct, breathe_sl, lock_14_trig, lock_14_sl, tp2,
-          tp2_pct: +(riskPct * 2).toFixed(2),
+          tp1_pct: tp1Pct, breathe_sl, lock_14_trig, lock_14_sl, tp2,
+          tp2_pct: tp2Pct,
           ema20_30m: ema20,
           trail_atr: price ? +(price - mult * atr14 * 0.7).toFixed(2) : 0,
           pos_mult: weakBounce ? 0.30 : 0.65,
@@ -4578,30 +4583,32 @@
         leftLo = +Math.max(0.01, Math.min(price * 0.985, Math.max(lo30, price - 0.85 * atr14))).toFixed(2);
         leftHi = +Math.max(leftLo + 0.05, Math.min(price * 0.996, leftLo + 0.35 * atr14)).toFixed(2);
         trigger = +Math.max(price * 1.012, Math.min(price * 1.045, Math.max(ema20, hi30))).toFixed(2);
-        sl = +Math.max(0.01, Math.min(leftLo - 0.35 * atr30, trigger - Math.max(0.95 * atr14, trigger * 0.035), trigger * 0.965)).toFixed(2);
+        sl = +Math.max(0.01, Math.min(leftLo - 0.35 * atr30, trigger - Math.max(1.15 * atr14, trigger * 0.036), trigger * 0.964)).toFixed(2);
         const r = Math.max(0.05, trigger - sl);
-        tp1_09 = +(trigger + 0.9 * r).toFixed(2);
-        tp1_1r = +(trigger + r).toFixed(2);
-        breatheSl = +(trigger - 0.3 * r).toFixed(2);
-        lock14Trig = +(trigger + 1.4 * r).toFixed(2);
-        lock14Sl = +(trigger + 0.2 * r).toFixed(2);
-        tp2 = +(trigger + 2.0 * r).toFixed(2);
+        tp1_09 = +(trigger + Math.max(1.15 * r, trigger * 0.042)).toFixed(2);
+        tp1_1r = +(trigger + Math.max(1.30 * r, trigger * 0.048)).toFixed(2);
+        breatheSl = +(trigger - 0.25 * r).toFixed(2);
+        lock14Trig = +(trigger + 1.65 * r).toFixed(2);
+        lock14Sl = +(trigger + 0.30 * r).toFixed(2);
+        tp2 = +(trigger + Math.max(2.40 * r, trigger * 0.090)).toFixed(2);
         trailAtr = +(price - 2.0 * atr30).toFixed(2);
       } else {
         leftHi = +Math.max(price * 1.015, Math.min(hi30, price + 0.85 * atr14)).toFixed(2);
         leftLo = +Math.min(leftHi - 0.05, Math.max(price * 1.004, leftHi - 0.35 * atr14)).toFixed(2);
         trigger = +Math.max(0.01, Math.min(price * 0.988, Math.max(price * 0.955, Math.min(ema20, lo30)))).toFixed(2);
-        sl = +Math.max(leftHi + 0.35 * atr30, trigger + Math.max(0.95 * atr14, trigger * 0.035), trigger * 1.035).toFixed(2);
+        sl = +Math.max(leftHi + 0.35 * atr30, trigger + Math.max(1.15 * atr14, trigger * 0.036), trigger * 1.036).toFixed(2);
         const r = Math.max(0.05, sl - trigger);
-        tp1_09 = +Math.max(0.01, trigger - 0.9 * r).toFixed(2);
-        tp1_1r = +Math.max(0.01, trigger - r).toFixed(2);
-        breatheSl = +(trigger + 0.3 * r).toFixed(2);
-        lock14Trig = +Math.max(0.01, trigger - 1.4 * r).toFixed(2);
-        lock14Sl = +Math.max(0.01, trigger - 0.2 * r).toFixed(2);
-        tp2 = +Math.max(0.01, trigger - 2.0 * r).toFixed(2);
+        tp1_09 = +Math.max(0.01, trigger - Math.max(1.15 * r, trigger * 0.042)).toFixed(2);
+        tp1_1r = +Math.max(0.01, trigger - Math.max(1.30 * r, trigger * 0.048)).toFixed(2);
+        breatheSl = +(trigger + 0.25 * r).toFixed(2);
+        lock14Trig = +Math.max(0.01, trigger - 1.65 * r).toFixed(2);
+        lock14Sl = +Math.max(0.01, trigger - 0.30 * r).toFixed(2);
+        tp2 = +Math.max(0.01, trigger - Math.max(2.40 * r, trigger * 0.090)).toFixed(2);
         trailAtr = +(price + 2.0 * atr30).toFixed(2);
       }
       const riskPct = trigger > 0 ? +((Math.abs(trigger - sl) / trigger) * 100).toFixed(2) : 4.5;
+      const tp1Pct = trigger > 0 ? +((Math.abs(tp1_1r - trigger) / trigger) * 100).toFixed(2) : 4.8;
+      const tp2Pct = trigger > 0 ? +((Math.abs(tp2 - trigger) / trigger) * 100).toFixed(2) : 9.0;
       const riskGate = (DATA && DATA.market && DATA.market.risk_gate) || "YELLOW";
       const posMult = (weakBounce && isLong) ? 0.30 : ((!isLong && !shortPass) ? 0.25 : (riskGate === "RED" ? (isLong ? 0.30 : 0.60) : (riskGate === "YELLOW" ? 0.60 : 0.85)));
 
@@ -4646,8 +4653,8 @@
         ],
         plan: {
           direction: effDir, left_low: leftLo, left_high: leftHi, trigger, sl, risk_pct: riskPct,
-          tp1_09, tp1_1r, tp1_pct: riskPct, breathe_sl: breatheSl, lock_14_trig: lock14Trig, lock_14_sl: lock14Sl,
-          tp2, tp2_pct: +(riskPct * 2).toFixed(2), ema20_30m, trail_atr: trailAtr, pos_mult: posMult,
+          tp1_09, tp1_1r, tp1_pct: tp1Pct, breathe_sl: breatheSl, lock_14_trig: lock14Trig, lock_14_sl: lock14Sl,
+          tp2, tp2_pct: tp2Pct, ema20_30m, trail_atr: trailAtr, pos_mult: posMult,
           gate_mode: (weakBounce && isLong) ? "OBSERVE_ONLY" : "ACTIVE",
           gate_mode_zh: (weakBounce && isLong) ? "弱势反抽仅观察 (OBSERVE_ONLY)" : "实时多周期口径 C+ 计划",
           gate_mode_en: (weakBounce && isLong) ? "Weak Bounce Observe Only" : "Live Multi-TF Caliber C+ Plan",
@@ -5634,6 +5641,21 @@
       ["Market Risk Gate 动态系数", "Market Risk Gate Multiplier"],
       ["双核查放行做空", "Short Audit Passed"],
       ["禁止盲目摸顶", "No Blind Top-Picking"],
+      ["15-Skill CIO 每日严选模式（强制真大肉 TP1 ≥ 4.8%–8%+ · 日均波动 ATR≥2.6% · 彻底剔除 1–2% 蚊子腿）：", "15-Skill CIO Daily Elite Mode (Strict Big-Meat TP1 ≥ 4.8%–8%+ · ATR ≥ 2.6% · Zero 1–2% Scalps): "],
+      ["当前筛选条件下暂无符合高胜率与真大肉 TP1≥4.8% 门槛的标的，请切换方向或耐心空仓观望。", "No picks meet the high win-rate & Big-Meat TP1 ≥ 4.8% gate under current filters — switch side or stay in cash."],
+      ["大肉 TP1", "Big-Meat TP1"],
+      ["🎯 大肉 TP1 / TP2", "🎯 Big-Meat TP1 / TP2"],
+      ["🎯 大肉 TP1", "🎯 Big-Meat TP1"],
+      ["⚠️低弹性", "⚠️Low Vol"],
+      ["🥩大肉", "🥩Big-Meat"],
+      ["1.75R 推稳赚 (+0.35R)", "1.75R Profit Lock (+0.35R)"],
+      ["TP1 (1.35R 锁40%)", "TP1 (1.35R Lock 40%)"],
+      ["TP2 (2.5R 锁35%)", "TP2 (2.5R Lock 35%)"],
+      ["TP1 锁首利 (1.35R · ≥4.8%)", "TP1 First Lock (1.35R · ≥4.8%)"],
+      ["保护升级 (1.75R)", "Lock Upgrade (1.75R)"],
+      ["TP2 主波段 (2.5R · ≥9%)", "TP2 Main Swing (2.5R · ≥9%)"],
+      ["TP2 主跌浪 (2.5R · ≥9%)", "TP2 Main Drop (2.5R · ≥9%)"],
+      ["🟡 Neutral分化轮动 (精选强 RS 龙头LONG + 双弱破位SHORT)", "🟡 Neutral Rotation (Selective High-RS Longs + Dual-Weak Shorts)"],
       ["📅 跨市场 ROTATION:", "📅 Cross-Market ROTATION:"],
       ["🟡 中性分化轮动 (精选强 RS 龙头做多 + 双弱破位做空)", "🟡 Neutral Rotation (Selective High-RS Longs + Dual-Weak Shorts)"],
       ["中性分化轮动 (精选强 RS 龙头做多 + 双弱破位做空)", "Neutral Rotation (Selective High-RS Longs + Dual-Weak Shorts)"],
