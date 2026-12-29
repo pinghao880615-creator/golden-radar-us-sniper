@@ -438,7 +438,8 @@ def analyze_single_tf(tf_name, bars):
     if recent_sell_sig:
         alerts.append("★SELL确认")
     if recent_gvr:
-        alerts.append(f"GVR放量({rvol[i]}x)")
+        gvr_rvol = max(rvol[max(0, i - 1) : i + 1])
+        alerts.append(f"GVR放量({gvr_rvol:.2f}x)")
 
     win = min(12, n)
     swing_high = max(highs[-win:])
