@@ -295,6 +295,7 @@ def analyze_single_tf(tf_name, bars):
     ema26 = _ema(closes, 26)
     macd_line = [(ema12[i] - ema26[i]) if (ema12[i] is not None and ema26[i] is not None) else None for i in range(n)]
     rsmacd = _rsi(macd_line, 14)
+    rsi14_arr = _rsi(closes, 14)
     atr14 = _rma_atr(bars, 14)
 
     # E. Dynamic Golden Radar Lock Lines (★ BUY / ★ SELL)
@@ -396,6 +397,28 @@ def analyze_single_tf(tf_name, bars):
     else:
         d_code, d_zh = "NEUTRAL", "🟡 震荡"
 
+    # Compact -4..+4 closed-bar score for glanceable trend strength
+    if score >= 52:
+        score_4, now_zh = 4, "🟢 强势上涨 (+4)"
+    elif score >= 32:
+        score_4, now_zh = 3, "🟢 强势上涨 (+3)"
+    elif score >= 12:
+        score_4, now_zh = 2, "🟩 偏涨 (+2)"
+    elif score >= 4:
+        score_4, now_zh = 1, "🟩 弱偏涨 (+1)"
+    elif score <= -52:
+        score_4, now_zh = -4, "🔴 强势下跌 (-4)"
+    elif score <= -32:
+        score_4, now_zh = -3, "🔴 强势下跌 (-3)"
+    elif score <= -12:
+        score_4, now_zh = -2, "🟥 偏跌 (-2)"
+    elif score <= -4:
+        score_4, now_zh = -1, "🟥 弱偏跌 (-1)"
+    else:
+        score_4, now_zh = 0, "🟡 震荡 (0)"
+
+    rsi_now = round(rsi14_arr[i], 1) if rsi14_arr[i] is not None else 50.0
+
     # Exhaustion / early turn tags
     alerts = []
     if td_b >= 7:
@@ -421,6 +444,123 @@ def analyze_single_tf(tf_name, bars):
     swing_high = max(highs[-win:])
     swing_low = min(lows[-win:])
 
+    # Weinstein 4-Stage Phase + Wave Duration + Wave Move (% & ATR) / Range + EMA20 Stretch
+    unit = "天" if tf_name == "1D" else ("周" if tf_name == "1W" else "根")
+    above_now = c >= e20
+    leg_start = i
+    for j in range(i - 1, max(-1, i - 120), -1):
+        ej = ema20[j] if ema20[j] is not None else closes[j]
+        if (closes[j] >= ej) != above_now:
+            break
+        leg_start = j
+    wave_bars = max(1, i - leg_start + 1)
+    leg_high = max(highs[leg_start : i + 1])
+    leg_low = min(lows[leg_start : i + 1])
+
+    ref_ma = m50 if m50 is not None else e20
+    if score >= 12 and c >= e20 and (wave_bars >= 2 or e9 >= e20):
+        stage_zh = "② 上涨"
+        wave_origin = leg_low if leg_low > 0 else closes[leg_start]
+        wave_pct = round(((c - wave_origin) / max(0.01, wave_origin)) * 100.0, 1)
+        wave_atr = round((c - wave_origin) / max(1e-6, atr_now), 1)
+        wave_summary = f"已 {wave_bars} {unit} · 这一波 {wave_pct:+.1f}% ({wave_atr:+.1f} ATR)"
+    elif score <= -12 and c <= e20 and (wave_bars >= 2 or e9 <= e20):
+        stage_zh = "④ 下跌"
+        wave_origin = leg_high if leg_high > 0 else closes[leg_start]
+        wave_pct = round(((c - wave_origin) / max(0.01, wave_origin)) * 100.0, 1)
+        wave_atr = round((c - wave_origin) / max(1e-6, atr_now), 1)
+        wave_summary = f"已 {wave_bars} {unit} · 这一波 {wave_pct:+.1f}% ({wave_atr:+.1f} ATR)"
+    elif c >= ref_ma:
+        stage_zh = "③ 高位横盘"
+        c_win = min(max(wave_bars, 4), 16, n)
+        r_lo, r_hi = min(lows[-c_win:]), max(highs[-c_win:])
+        wave_summary = f"已 {wave_bars} {unit} · 区间 ${r_lo:.2f}–${r_hi:.2f}"
+    else:
+        stage_zh = "① 筑底"
+        c_win = min(max(wave_bars, 4), 16, n)
+        r_lo, r_hi = min(lows[-c_win:]), max(highs[-c_win:])
+        wave_summary = f"已 {wave_bars} {unit} · 区间 ${r_lo:.2f}–${r_hi:.2f}"
+
+    ema20_atr_dist = round((c - e20) / max(1e-6, atr_now), 1)
+    ema20_far_warn = f"⚠️ 离 EMA20 {ema20_atr_dist:+.1f} ATR，偏远" if abs(ema20_atr_dist) >= 2.0 else ""
+    rsi_state = "⚠️ 超卖" if rsi_now <= 30.0 else ("⚠️ 超买" if rsi_now >= 70.0 else "")
+
+    # Real Candlestick Pattern + RSI Divergence + Golden Radar Reversal Sign Detection
+    rev_signs = []
+    if n >= 24:
+        p1_slice = range(n - 20, n - 10)
+        p2_slice = range(n - 10, n)
+        p1_r = [rsi14_arr[k] for k in p1_slice if rsi14_arr[k] is not None]
+        p2_r = [rsi14_arr[k] for k in p2_slice if rsi14_arr[k] is not None]
+        if p1_r and p2_r:
+            lo1, lo2 = min(lows[k] for k in p1_slice), min(lows[k] for k in p2_slice)
+            hi1, hi2 = max(highs[k] for k in p1_slice), max(highs[k] for k in p2_slice)
+            if score < 0 and lo2 < lo1 * 0.998 and min(p2_r) > min(p1_r) + 2.5:
+                rev_signs.append("👀 有苗头 · 反弹迹象: RSI 底背离（价格新低、动能没新低）")
+            elif score > 0 and hi2 > hi1 * 1.002 and max(p2_r) < max(p1_r) - 2.5:
+                rev_signs.append("👀 有苗头 · 回落迹象: RSI 顶背离（价格新高、动能没新高）")
+
+    cur_b = bars[i]
+    prev_b = bars[i - 1]
+    body = abs(cur_b["c"] - cur_b["o"])
+    bar_rng = max(1e-6, cur_b["h"] - cur_b["l"])
+    upper_wick = cur_b["h"] - max(cur_b["o"], cur_b["c"])
+    lower_wick = min(cur_b["o"], cur_b["c"]) - cur_b["l"]
+
+    if prev_b["c"] < prev_b["o"] and cur_b["c"] > cur_b["o"] and cur_b["c"] >= prev_b["o"] and cur_b["o"] <= prev_b["c"]:
+        if score <= 0:
+            rev_signs.append("👀 有苗头 · 反弹迹象: 阳包阴吞没")
+    elif prev_b["c"] > prev_b["o"] and cur_b["c"] < cur_b["o"] and cur_b["c"] <= prev_b["o"] and cur_b["o"] >= prev_b["c"]:
+        if score >= 0:
+            rev_signs.append("👀 有苗头 · 回落迹象: 阴包阳吞没")
+
+    if not rev_signs:
+        if score <= 0 and lower_wick >= max(body * 1.7, bar_rng * 0.45):
+            rev_signs.append("👀 有苗头 · 反弹迹象: 长下影线（下方有买盘承接）")
+        elif score >= 0 and upper_wick >= max(body * 1.7, bar_rng * 0.45):
+            rev_signs.append("👀 有苗头 · 回落迹象: 长上影线（上方遇抛压）")
+
+    if not rev_signs:
+        if score <= 0 and (recent_gold or td_b >= 8 or recent_buy_sig):
+            rev_signs.append(f"👀 有苗头 · 反弹迹象: 黄金雷达 {'/'.join(alerts[:2])}")
+        elif score >= 0 and (recent_death or td_s >= 8 or recent_sell_sig):
+            rev_signs.append(f"👀 有苗头 · 回落迹象: 黄金雷达 {'/'.join(alerts[:2])}")
+        elif score > 0 and swing_high > 0 and (swing_high - c) / c <= 0.007:
+            rev_signs.append("👀 有苗头 · 回落迹象: 接近前高阻力")
+        elif score < 0 and swing_low > 0 and (c - swing_low) / c <= 0.007:
+            rev_signs.append("👀 有苗头 · 反弹迹象: 接近前低支撑")
+
+    if rev_signs:
+        reversal_hint = rev_signs[0]
+        has_reversal_sign = True
+    elif score <= -12 and rsi_now <= 30.0:
+        reversal_hint = "暂无反弹迹象，但已超卖，不宜追空"
+        has_reversal_sign = False
+    elif score >= 12 and rsi_now >= 70.0:
+        reversal_hint = "暂无回落迹象，但已超买，不宜追多"
+        has_reversal_sign = False
+    elif score <= -12:
+        reversal_hint = "暂无反弹迹象，下跌延续中"
+        has_reversal_sign = False
+    elif score >= 12:
+        reversal_hint = "暂无回落迹象，上涨延续中"
+        has_reversal_sign = False
+    else:
+        reversal_hint = "多空拉锯震荡，等待明确方向突破"
+        has_reversal_sign = False
+
+    # Practical Per-TF Invalidation Level (recent swing ± 0.2×ATR; 8 bars on 1D/1W to prevent +289% weekly extremes!)
+    inv_win = min(8 if tf_name in ("1D", "1W") else 10, n)
+    inv_hi = max(highs[-inv_win:])
+    inv_lo = min(lows[-inv_win:])
+    if score < 0:
+        inval_side = "SHORT"
+        inval_price = round(inv_hi + 0.20 * atr_now, 2)
+    else:
+        inval_side = "LONG"
+        inval_price = round(max(0.01, inv_lo - 0.20 * atr_now), 2)
+    inval_pct = round(((inval_price - c) / max(0.01, c)) * 100.0, 1)
+
     e10 = ema10[i] or c
     e21 = ema21[i] or c
     e9_prev = ema9[max(0, i - 3)] or e9
@@ -443,6 +583,21 @@ def analyze_single_tf(tf_name, bars):
         "dir": d_code,
         "dir_zh": d_zh,
         "score": score,
+        "score_4": score_4,
+        "now_zh": now_zh,
+        "stage_zh": stage_zh,
+        "wave_bars": wave_bars,
+        "wave_summary": wave_summary,
+        "ema20_atr_dist": ema20_atr_dist,
+        "ema20_far_warn": ema20_far_warn,
+        "rsi14": rsi_now,
+        "rsi_state": rsi_state,
+        "reversal_hint": reversal_hint,
+        "has_reversal_sign": has_reversal_sign,
+        "inval_side": inval_side,
+        "inval_price": inval_price,
+        "inval_pct": inval_pct,
+        "inval_breached": False,
         "open": round(last_bar["o"], 2),
         "high": round(last_bar["h"], 2),
         "low": round(last_bar["l"], 2),
@@ -1124,10 +1279,390 @@ def _evaluate_reversal_radars(price, tfs, ctx, avwap=None, champion=None):
     }
 
 
-def analyze_symbol_mtf(symbol, daily_bias=None):
+def _fmt_vol_human(v):
+    v = float(v or 0)
+    if v >= 1e9:
+        return f"{v / 1e9:.2f}B"
+    if v >= 1e6:
+        return f"{v / 1e6:.2f}M"
+    if v >= 1e3:
+        return f"{v / 1e3:.1f}K"
+    return f"{int(round(v))}"
+
+
+def _compute_volume_profile(bars_5m, bars_1d, orderbook_lv3=None):
+    """
+    计算:
+      1. 日线量比 (今日成交量 / 近20日均量) 与今日成交股数
+      2. 最新 5m K线「同时段相对量能」(对比过去数日同一 HH:MM ET 时段平均量，远比全天均量精准!)
+      3. Moomoo LV3 前10档买卖盘口统计 (含买盘占比、买一/卖一)
+    """
+    daily_rvol = 1.0
+    today_vol = 0
+    if bars_1d:
+        today_vol = int(bars_1d[-1].get("v") or 0)
+        hist_v = [float(b.get("v") or 0) for b in bars_1d[-21:-1] if (b.get("v") or 0) > 0]
+        if hist_v:
+            daily_rvol = round(today_vol / (sum(hist_v) / len(hist_v)), 2)
+
+    daily_rvol_lbl = "放量" if daily_rvol >= 1.5 else ("缩量" if daily_rvol <= 0.7 else "正常")
+
+    # Time-of-Day 5m relative volume (same HH:MM ET across prior trading days)
+    tod_5m_rvol = 1.0
+    if bars_5m and len(bars_5m) >= 5:
+        last_b = bars_5m[-1]
+        last_dt = datetime.datetime.fromtimestamp(last_b["t"], tz=ET)
+        last_date = last_dt.strftime("%Y-%m-%d")
+        last_hm = last_dt.strftime("%H:%M")
+        same_slot = []
+        for b in bars_5m[:-1]:
+            dt = datetime.datetime.fromtimestamp(b["t"], tz=ET)
+            if dt.strftime("%Y-%m-%d") != last_date and dt.strftime("%H:%M") == last_hm and (b.get("v") or 0) > 0:
+                same_slot.append(float(b["v"]))
+        if same_slot and (last_b.get("v") or 0) > 0:
+            tod_5m_rvol = round(float(last_b["v"]) / (sum(same_slot) / len(same_slot)), 1)
+        else:
+            prev_vs = [float(b.get("v") or 0) for b in bars_5m[-21:-1] if (b.get("v") or 0) > 0]
+            if prev_vs and (last_b.get("v") or 0) > 0:
+                tod_5m_rvol = round(float(last_b["v"]) / (sum(prev_vs) / len(prev_vs)), 1)
+
+    tod_lbl = "放量" if tod_5m_rvol >= 1.3 else ("缩量" if tod_5m_rvol <= 0.7 else "正常")
+
+    ob_summary = None
+    if isinstance(orderbook_lv3, dict):
+        bv = int(orderbook_lv3.get("bid_vol") or 0)
+        av = int(orderbook_lv3.get("ask_vol") or 0)
+        tot = bv + av
+        buy_pct = int(round((bv / tot) * 100.0)) if tot > 0 else 50
+        side_lbl = "买盘较强" if buy_pct >= 58 else ("卖盘较强" if buy_pct <= 42 else "多空均衡")
+        b1 = orderbook_lv3.get("best_bid")
+        a1 = orderbook_lv3.get("best_ask")
+        b1_s = f"{b1:.2f}" if b1 else "-"
+        a1_s = f"{a1:.2f}" if a1 else "-"
+        lvls = int(orderbook_lv3.get("levels") or 10)
+        ob_summary = (
+            f"盘口前 {min(lvls, 10)} 档：买 {_fmt_vol_human(bv)} / 卖 {_fmt_vol_human(av)}，"
+            f"买盘占 {buy_pct}%（{side_lbl}）；买一 {b1_s} / 卖一 {a1_s}"
+        )
+
+    return {
+        "daily_rvol": daily_rvol,
+        "daily_rvol_lbl": daily_rvol_lbl,
+        "today_vol": today_vol,
+        "today_vol_str": f"{_fmt_vol_human(today_vol)} 股",
+        "tod_5m_rvol": tod_5m_rvol,
+        "tod_5m_lbl": tod_lbl,
+        "ob_summary": ob_summary,
+    }
+
+
+def _build_conflict_synthesis(price, tfs, stops):
+    """
+    🧭 综合冲突拆解：直击「短周期跌、大周期涨（最容易做空被打止损）」或「短周期涨、大周期跌（弱势反抽陷阱）」痛点，
+    给出明确的大周期结构止损价与稳妥做法。
+    """
+    s_short = sum(tfs[k].get("score", 0) for k in ("5m", "15m", "30m") if tfs[k].get("ready"))
+    s_high = sum(tfs[k].get("score", 0) for k in ("1h", "4h") if tfs[k].get("ready"))
+    tf1h = tfs.get("1h") or {}
+    tf4h = tfs.get("4h") or {}
+    h1_hi = round((tf1h.get("swing_high") or stops["SHORT"]["sl2"]["price"]) + 0.20 * (tf1h.get("atr14") or 0), 2)
+    h1_lo = round(max(0.01, (tf1h.get("swing_low") or stops["LONG"]["sl2"]["price"]) - 0.20 * (tf1h.get("atr14") or 0)), 2)
+    h1_hi_pct = round(((h1_hi - price) / max(0.01, price)) * 100.0, 1)
+    h1_lo_pct = round(((h1_lo - price) / max(0.01, price)) * 100.0, 1)
+
+    if s_short <= -20 and (s_high >= 15 or tf4h.get("score", 0) >= 18):
+        return (
+            f"短周期在跌、大周期在涨：这时做空最容易被反弹打止损。"
+            f"更稳妥是等小周期出现反弹迹象后，顺大周期找做多机会；"
+            f"如果一定要做空，仓位要减小，止损放在 1h 结构高点之上 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%），而不是 5m 的近高点。"
+        )
+    if s_short >= 20 and (s_high <= -15 or tf4h.get("score", 0) <= -18):
+        return (
+            f"短周期在涨、大周期在跌：这时追多极易买在弱势反抽高点被套。"
+            f"更稳妥是等小周期出现滞涨/阴包阳或顶背离后，顺大周期找做空机会；"
+            f"如果一定要抢反弹，仓位减半，止损放在 1h 结构低点之下 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%）。"
+        )
+    if s_short >= 20 and s_high >= 15:
+        return (
+            f"大小周期多头共振（4h/1h 与 5m–30m 同向偏多）：严禁逆势摸顶做空。"
+            f"以顺势回踩 15m/1h EMA20 企稳做多为主，防洗盘止损锚定 1h 结构低点 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%）。"
+        )
+    if s_short <= -20 and s_high <= -15:
+        return (
+            f"大小周期空头共振（4h/1h 与 5m–30m 同向偏空）：严禁盲目抄底接飞刀。"
+            f"以反抽受阻轻仓顺势看空为主，防洗盘止损锚定 1h 结构高点 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%）。"
+        )
+    return (
+        f"大小周期多空拉锯震荡：最容易「买跌就涨、买涨就跌」。"
+        f"建议耐心空仓等待 15m/1h 放量站稳或跌破关键结构位后再动手（上方 1h 压制 ${h1_hi:.2f} / 下方 1h 支撑 ${h1_lo:.2f}）。"
+    )
+
+
+def _compute_causal_first_hit_prob(bars_1h, direction, sl_pct, tp1_pct, tp2_pct, horizon_bars=32):
+    """
+    100% 真实历史因果概率（零编造！改良参考 Bot 的 4 小时过短缺陷）：
+    用过去 ~45 个交易日的真实 1h K线，按 3–5 个交易日（32 根 1h 有效 K线）波段窗口，
+    严格因果统计在未先触及 SL 的前提下，先到达 TP1 与 TP2 的真实历史比例及样本笔数 n。
+    """
+    if not bars_1h or len(bars_1h) < horizon_bars + 25 or sl_pct <= 0 or tp1_pct <= 0:
+        return None
+    closes = [b["c"] for b in bars_1h]
+    e20 = _ema(closes, 20)
+    n_total = len(bars_1h)
+    sample = tp1_hits = tp2_hits = dir_wins = 0
+    step = 2  # Sample every 2h to avoid hyper-overlapping duplicates while keeping rich sample n
+    for k in range(20, n_total - horizon_bars, step):
+        ek = e20[k]
+        if ek is None:
+            continue
+        c = closes[k]
+        # Filter to similar directional regime (above/below 1h EMA20)
+        if direction == "LONG" and c < ek * 0.995:
+            continue
+        if direction == "SHORT" and c > ek * 1.005:
+            continue
+        sample += 1
+        sl_p = c * (1.0 - sl_pct / 100.0) if direction == "LONG" else c * (1.0 + sl_pct / 100.0)
+        tp1_p = c * (1.0 + tp1_pct / 100.0) if direction == "LONG" else c * (1.0 - tp1_pct / 100.0)
+        tp2_p = c * (1.0 + tp2_pct / 100.0) if direction == "LONG" else c * (1.0 - tp2_pct / 100.0)
+
+        h1 = h2 = False
+        stopped = False
+        for m in range(k + 1, min(k + 1 + horizon_bars, n_total)):
+            bm = bars_1h[m]
+            if direction == "LONG":
+                # Conservative: SL checked before TP on the same bar
+                if bm["l"] <= sl_p:
+                    stopped = True
+                    break
+                if bm["h"] >= tp1_p:
+                    h1 = True
+                if bm["h"] >= tp2_p:
+                    h2 = True
+                    break
+            else:
+                if bm["h"] >= sl_p:
+                    stopped = True
+                    break
+                if bm["l"] <= tp1_p:
+                    h1 = True
+                if bm["l"] <= tp2_p:
+                    h2 = True
+                    break
+        if h1:
+            tp1_hits += 1
+        if h2:
+            tp2_hits += 1
+        end_c = closes[min(k + horizon_bars, n_total - 1)]
+        if (direction == "LONG" and end_c > c) or (direction == "SHORT" and end_c < c):
+            dir_wins += 1
+
+    if sample < 5:
+        return None
+    return {
+        "sample_n": sample,
+        "tp1_prob": int(round((tp1_hits / sample) * 100.0)),
+        "tp2_prob": int(round((tp2_hits / sample) * 100.0)),
+        "dir_acc": int(round((dir_wins / sample) * 100.0)),
+        "window_zh": "3–5个交易日",
+    }
+
+
+def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equity=50000.0, risk_pct=1.0):
+    """
+    🎯 交易计划（方向看 4h/1h，入场看 15m）+ 4 项硬检核 ✅/❌ + 中间阻力路障预警 + 口径 C+ 呼吸止损 + 真实历史先到概率。
+    坚持零虚标原则：不满足条件敢直接给「⛔ 现在不做」，真实空间 < 3.5% 如实提示不画饼！
+    """
+    tf4h = tfs.get("4h") or {}
+    tf1h = tfs.get("1h") or {}
+    tf15 = tfs.get("15m") or {}
+    s4 = tf4h.get("score", 0)
+    s1 = tf1h.get("score", 0)
+    s15 = tf15.get("score", 0)
+
+    has_4h_dir = abs(s4) >= 12
+    plan_dir = "LONG" if s4 >= 12 else ("SHORT" if s4 <= -12 else ("LONG" if s1 >= 12 else ("SHORT" if s1 <= -12 else "NONE")))
+    h1_aligned = (plan_dir == "LONG" and s1 >= 12) or (plan_dir == "SHORT" and s1 <= -12)
+    m15_aligned = (plan_dir == "LONG" and s15 >= 12) or (plan_dir == "SHORT" and s15 <= -12)
+    vol_ok = (vol_profile.get("tod_5m_rvol", 0) >= 1.0) or ((tf15.get("rvol") or 0) >= 1.0)
+
+    # Check if live price has already breached 15m invalidation in plan_dir
+    m15_inval = tf15.get("inval_price")
+    m15_breached_plan = False
+    if plan_dir == "LONG" and m15_inval and tf15.get("inval_side") == "LONG" and price < m15_inval:
+        m15_breached_plan = True
+    elif plan_dir == "SHORT" and m15_inval and tf15.get("inval_side") == "SHORT" and price > m15_inval:
+        m15_breached_plan = True
+
+    checks = [
+        {"label": "4h 有方向", "ok": bool(has_4h_dir)},
+        {"label": "1h 同向", "ok": bool(h1_aligned)},
+        {"label": "15m 回调结束", "ok": bool(m15_aligned and not m15_breached_plan)},
+        {"label": "量能不低于平均", "ok": bool(vol_ok)},
+    ]
+    pass_cnt = sum(1 for c in checks if c["ok"])
+
+    # Determine honest NO_TRADE vs WAIT_PULLBACK vs READY
+    if plan_dir == "NONE" or (not has_4h_dir and not h1_aligned):
+        return {
+            "status": "NO_TRADE",
+            "status_zh": "⛔ 现在不做：4h 与 1h 均无明确单边方向（多空震荡），空仓等待结构突破再看。",
+            "direction": "NONE",
+            "checks": checks,
+            "confidence_zh": "低",
+        }
+    if has_4h_dir and not h1_aligned:
+        d_zh = "偏多" if plan_dir == "LONG" else "偏空"
+        return {
+            "status": "NO_TRADE",
+            "status_zh": f"⛔ 现在不做：4h 虽{d_zh}，但 1h 尚未同向共振（大小周期打架），等 1h 走顺后再看。",
+            "direction": plan_dir,
+            "checks": checks,
+            "confidence_zh": "低",
+        }
+    if m15_breached_plan:
+        d_zh = "偏多" if plan_dir == "LONG" else "偏空"
+        side_zh = "做多" if plan_dir == "LONG" else "做空"
+        return {
+            "status": "NO_TRADE",
+            "status_zh": f"⛔ 现在不做：大方向{d_zh}，但现价 ${price:.2f} 已越过 15m {side_zh}失效位 ${m15_inval:.2f}，等 15m 重新站稳再看。",
+            "direction": plan_dir,
+            "checks": checks,
+            "confidence_zh": "低",
+        }
+
+    st = stops[plan_dir]
+    tf1d = tfs.get("1D") or {}
+    d_atr = tf1d.get("atr14") or (price * 0.03)
+    # Match SL horizon to swing TP1 (use 4h/SL3 or >= 0.70×Daily ATR so a 0.9% 15m stop isn't paired with a 7% swing target!)
+    base_sl = st["sl3"]["price"]
+    max_swing_r = min(price * 0.068, 1.15 * d_atr)
+    min_swing_r = min(max_swing_r, max(price * 0.018, 0.70 * d_atr))
+    raw_r = abs(price - base_sl)
+    r_val = max(min_swing_r, min(raw_r, max_swing_r))
+    sl_price = round((price - r_val) if plan_dir == "LONG" else (price + r_val), 2)
+    sl_pct = round((r_val / max(0.01, price)) * 100.0, 2)
+
+    # Honest structural TP1 (also respect 1D resistance/invalidation wall if counter-1D!)
+    tp1_price = st["tp1"]
+    tp1_basis = st.get("tp1_basis_zh", "")
+    d_score = tf1d.get("score", 0)
+    counter_1d = (plan_dir == "LONG" and d_score <= -12) or (plan_dir == "SHORT" and d_score >= 12)
+    if counter_1d and tf1d.get("inval_price"):
+        d_wall = float(tf1d["inval_price"])
+        if plan_dir == "LONG" and price * 1.015 < d_wall < tp1_price:
+            tp1_price = round(d_wall, 2)
+            tp1_basis = f"1D 空头结构阻力 (${d_wall:.2f})"
+        elif plan_dir == "SHORT" and tp1_price < d_wall < price * 0.985:
+            tp1_price = round(d_wall, 2)
+            tp1_basis = f"1D 多头结构支撑 (${d_wall:.2f})"
+
+    tp1_dist = max(0.05, abs(tp1_price - price))
+    tp1_pct = round((tp1_dist / max(0.01, price)) * 100.0, 2)
+    tp2_price = st["tp2"]
+    if abs(tp2_price - price) < tp1_dist * 1.4:
+        tp2_price = round((price + tp1_dist * 1.75) if plan_dir == "LONG" else max(0.01, price - tp1_dist * 1.75), 2)
+    tp2_pct = round((abs(tp2_price - price) / max(0.01, price)) * 100.0, 2)
+    tp1_rr = round(tp1_dist / max(0.01, r_val), 1)
+    tp2_rr = round(abs(tp2_price - price) / max(0.01, r_val), 1)
+    breathe_sl = round((price - 0.25 * r_val) if plan_dir == "LONG" else (price + 0.25 * r_val), 2)
+
+    # Intermediate Obstacle Detection (real swing high/low strictly between entry and TP1!)
+    obstacle_zh = None
+    obs_cands = []
+    if plan_dir == "LONG":
+        for k_tf in ("1h", "4h"):
+            sh = (tfs.get(k_tf) or {}).get("swing_high")
+            if sh and price * 1.006 < sh < tp1_price * 0.992:
+                obs_cands.append((sh, f"{k_tf} 前高阻力"))
+        if bars_1d and len(bars_1d) >= 5:
+            hi5 = max(b["h"] for b in bars_1d[-5:])
+            if price * 1.006 < hi5 < tp1_price * 0.992:
+                obs_cands.append((hi5, "5日高点阻力"))
+        if obs_cands:
+            op, olbl = min(obs_cands, key=lambda x: x[0])
+            op_pct = round(((op - price) / price) * 100.0, 1)
+            obstacle_zh = f"注意：到 TP1 之前还有{olbl} ${op:.2f}（+{op_pct}%），可能先在这里卡一下"
+    else:
+        for k_tf in ("1h", "4h"):
+            sl_w = (tfs.get(k_tf) or {}).get("swing_low")
+            if sl_w and tp1_price * 1.008 < sl_w < price * 0.994:
+                obs_cands.append((sl_w, f"{k_tf} 前低支撑"))
+        if bars_1d and len(bars_1d) >= 5:
+            lo5 = min(b["l"] for b in bars_1d[-5:])
+            if tp1_price * 1.008 < lo5 < price * 0.994:
+                obs_cands.append((lo5, "5日低点支撑"))
+        if obs_cands:
+            op, olbl = max(obs_cands, key=lambda x: x[0])
+            op_pct = round(((price - op) / price) * 100.0, 1)
+            obstacle_zh = f"注意：到 TP1 之前还有{olbl} ${op:.2f}（-{op_pct}%），可能先在这里卡一下"
+
+    # Real causal 3-5D first-hit probability on 1h history (matched to swing SL & TP1!)
+    hist_prob = _compute_causal_first_hit_prob(bars_1h, plan_dir, sl_pct, tp1_pct, tp2_pct, horizon_bars=32)
+
+    # Account sizing (halve risk automatically if counter-1D weak bounce!)
+    eff_risk_pct = round(float(risk_pct) * (0.5 if counter_1d else 1.0), 2)
+    risk_usd = round(float(equity) * (eff_risk_pct / 100.0), 0)
+    qty = int(math.floor(risk_usd / max(0.01, r_val)))
+
+    has_1h_exhaust = (plan_dir == "LONG" and (tf1h.get("td_sell", 0) >= 8 or tf1h.get("sk", 50) >= 85 or tf1h.get("has_reversal_sign"))) or (
+        plan_dir == "SHORT" and (tf1h.get("td_buy", 0) >= 8 or tf1h.get("sk", 50) <= 15 or tf1h.get("has_reversal_sign"))
+    )
+
+    if not st.get("big_meat_ok", True) or tp1_pct < 3.5:
+        status = "NO_TRADE"
+        status_zh = f"⛔ 空间不足不建议做大肉单：真实结构 TP1 仅 +{tp1_pct:.1f}%（< 3.5% 门槛，如实展示不虚标）。"
+        conf_zh = "低（空间不足）"
+    elif counter_1d:
+        status = "WAIT_PULLBACK"
+        status_zh = "⚠️ 逆日线大势反弹/反抽：1D 仍处反方向趋势，严禁重仓追单（若参与仅限半仓快进快出）"
+        conf_zh = "低（逆日线）"
+    elif has_1h_exhaust:
+        status = "WAIT_PULLBACK"
+        status_zh = "⏳ 短中周期已现见顶/超买预警：勿追高，等 15m/1h 缩量回踩企稳再接更稳"
+        conf_zh = "中"
+    elif m15_aligned:
+        status = "READY"
+        status_zh = "✅ 多周期共振已就绪：可按口径 C+ 计划执行（到达 TP1 先锁 40% 推呼吸止损）"
+        conf_zh = "高" if pass_cnt == 4 else "中"
+    else:
+        status = "WAIT_PULLBACK"
+        status_zh = "⏳ 15m 还在回调：现价最多极轻仓试探，等 15m 转回同向再加仓更稳"
+        conf_zh = "中"
+
+    return {
+        "status": status,
+        "status_zh": status_zh,
+        "direction": plan_dir,
+        "dir_zh": "做多" if plan_dir == "LONG" else "做空",
+        "confidence_zh": conf_zh,
+        "checks": checks,
+        "entry": round(price, 2),
+        "sl": sl_price,
+        "sl_pct": sl_pct,
+        "r_val": round(r_val, 2),
+        "breathe_sl": breathe_sl,
+        "tp1": tp1_price,
+        "tp1_pct": tp1_pct,
+        "tp1_rr": tp1_rr,
+        "tp1_basis_zh": tp1_basis,
+        "tp2": tp2_price,
+        "tp2_pct": tp2_pct,
+        "tp2_rr": tp2_rr,
+        "big_meat_ok": bool(st.get("big_meat_ok", True) and tp1_pct >= 3.5),
+        "counter_1d": counter_1d,
+        "obstacle_zh": obstacle_zh,
+        "hist_prob": hist_prob,
+        "qty": qty,
+        "equity": float(equity),
+        "risk_pct": eff_risk_pct,
+    }
+
+
+def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
     """
     一次性并发拉取 4 个周期源 + 实时报价（含 Moomoo LV3 盘前/盘后/24h夜盘）并合成 7 个周期 (5m/15m/30m/1h/4h/1D/1W)，
-    融合 5 大冠军策略模块，输出多周期趋势预测、防买反陷阱警告、反弹/反转温度计与三级精准止损价。
+    融合「7周期阶段/波幅/RSI背离/失效位 + 5大冠军策略 + 口径C+交易计划 + 真实历史先到概率 + 盘口量能」。
     """
     sym = str(symbol or "").strip().upper()
     has_live_q = market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes")
@@ -1154,6 +1689,16 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
     if not bars_5m and not bars_1d:
         return {"symbol": sym, "error": r_5m.get("error") or r_1d.get("error") or "无法获取行情数据"}
 
+    meta_1d = r_1d.get("meta") or {}
+    meta_5m = r_5m.get("meta") or {}
+    company_name = (
+        (daily_bias or {}).get("name")
+        or meta_1d.get("shortName")
+        or meta_1d.get("longName")
+        or meta_5m.get("shortName")
+        or sym
+    )
+
     bars_15m = resample_bars(bars_5m, "15m")
     bars_30m = resample_bars(bars_5m, "30m")
     bars_4h = resample_bars(bars_1h, "4h")
@@ -1176,6 +1721,7 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
     session_tag = ctx.get("session_tag", "⚡ 盘中 RTH")
     last_hm_et = ctx.get("last_hm_et", "")
     data_source = r_5m.get("source") or r_1d.get("source") or "YAHOO"
+    sess_code = "RTH"
 
     # Overlay live real-time tick (crucial for US 24h Night Market / Pre / Post via Moomoo LV3!)
     if isinstance(live_q, dict) and (live_q.get("price") or 0) > 0:
@@ -1188,15 +1734,41 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
             "POST": "🌙 盘后 POST",
             "CLOSED": "休市 CLOSED",
         }
-        # Always trust Moomoo LV3 live quote (including 24h Overnight) or any active extended/RTH live quote
         if q_src == "MOOMOO_LV3" or q_sess in ("OVERNIGHT", "PRE", "RTH", "POST"):
             price = float(live_q["price"])
             if live_q.get("chg_pct") is not None:
                 chg_pct = float(live_q["chg_pct"])
+            sess_code = q_sess or sess_code
             session_tag = sess_label_map.get(q_sess, session_tag)
             last_hm_et = datetime.datetime.now(tz=ET).strftime("%H:%M")
             if q_src == "MOOMOO_LV3":
                 data_source = "MOOMOO_OPEND"
+    else:
+        if "夜盘" in session_tag:
+            sess_code = "OVERNIGHT"
+        elif "盘前" in session_tag:
+            sess_code = "PRE"
+        elif "盘后" in session_tag:
+            sess_code = "POST"
+
+    # Extended-hours / Night Market honest liquidity & slippage warning
+    session_warning = ""
+    if sess_code in ("OVERNIGHT", "PRE", "POST"):
+        s_name = "夜盘" if sess_code == "OVERNIGHT" else ("盘前" if sess_code == "PRE" else "盘后")
+        session_warning = f"⏰ {s_name}成交量小，信号可靠性较低，价差和滑点也更大；开盘后 30 分钟内结果可能大幅改变。"
+
+    # Dynamically verify per-TF invalidation breach against live price!
+    for k_tf, tf_obj in tfs.items():
+        if not tf_obj.get("ready") or not tf_obj.get("inval_price"):
+            continue
+        inv_p = float(tf_obj["inval_price"])
+        tf_obj["inval_pct"] = round(((inv_p - price) / max(0.01, price)) * 100.0, 1)
+        if tf_obj.get("inval_side") == "SHORT" and price > inv_p:
+            tf_obj["inval_breached"] = True
+        elif tf_obj.get("inval_side") == "LONG" and price < inv_p:
+            tf_obj["inval_breached"] = True
+        else:
+            tf_obj["inval_breached"] = False
 
     # Weighted 5-TF Intraday/Swing forecast (5m, 15m, 30m, 1h, 4h) & All 7-TF forecast
     def weighted_score(weights):
@@ -1265,14 +1837,23 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
         except Exception:
             orderbook_lv3 = None
 
+    volume_profile = _compute_volume_profile(bars_5m, bars_1d, orderbook_lv3=orderbook_lv3)
+    conflict_zh = _build_conflict_synthesis(price, tfs, stops)
+    trade_plan = _build_mtf_trade_plan(
+        price, tfs, bars_1h, bars_1d, stops, volume_profile, equity=equity, risk_pct=risk_pct
+    )
+
     return {
         "symbol": sym,
+        "company_name": company_name,
         "error": None,
         "data_source": data_source,
         "updated_at_myt": datetime.datetime.now(tz=MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
         "price": round(price, 2),
         "chg_pct": round(chg_pct, 2),
+        "session_code": sess_code,
         "session_tag": session_tag,
+        "session_warning": session_warning,
         "last_hm_et": last_hm_et,
         "live_quote": live_q,
         "vwap": ctx.get("vwap"),
@@ -1290,6 +1871,9 @@ def analyze_symbol_mtf(symbol, daily_bias=None):
         "pred_dir": pred_dir,
         "pred_zh": pred_zh,
         "verdict_zh": verdict_zh,
+        "conflict_zh": conflict_zh,
+        "volume_profile": volume_profile,
+        "trade_plan": trade_plan,
         "tfs": tfs,
         "stops": stops,
         "reversals": reversals,
@@ -1323,31 +1907,62 @@ def scan_mtf_batch(symbols, picks_map=None, max_workers=6):
 
 
 def format_mtf_telegram(res, pos=None):
-    """把 7 周期预测 + 5 大冠军策略指标 + 反弹/反转预警 + 三级止损格式化成手机一眼看懂的 Telegram HTML 消息."""
+    """
+    把 7 周期深度结构诊断（阶段/波幅/EMA乖离/RSI背离/吞没/独立失效位）+ 大小周期冲突拆解
+    + 同时段量能与10档盘口 + 4项硬检核口径C+交易计划（含阻力路障与真实历史先到概率）
+    + 黄金雷达/5大冠军策略/持仓防轧空监控 融合成手机一眼看懂的 Telegram HTML 报告。
+    """
     if not res or res.get("error"):
         return f"⚠️ 无法诊断 <b>{res.get('symbol', '?')}</b>：{res.get('error', '无数据')}"
 
     sym = res["symbol"]
+    cname = res.get("company_name") or sym
     px = res["price"]
     tfs = res["tfs"]
     ch = res.get("champion") or {}
     av = ch.get("avwap") or {}
-
-    tf_lines = []
-    for k in TF_ORDER:
-        t = tfs[k]
-        if not t.get("ready"):
-            continue
-        extra = f" · {'/'.join(t['alerts'][:2])}" if t.get("alerts") else ""
-        tf_lines.append(
-            f"  <code>{k:>3}</code> {t['dir_zh']} ({t['score']:+d}) | RS:{t['rsmacd']:.0f} SK:{t['sk']:.0f}{extra}"
-        )
-
+    vp = res.get("volume_profile") or {}
+    tp = res.get("trade_plan") or {}
     s_rev = res["reversals"]["for_short"]
     l_rev = res["reversals"]["for_long"]
     st_s = res["stops"]["SHORT"]
     st_l = res["stops"]["LONG"]
 
+    src_badge = "moomoo·含夜盘" if res.get("data_source") == "MOOMOO_OPEND" else "公开实时行情"
+    now_myt_hm = datetime.datetime.now(tz=MYT).strftime("%H:%M MYT")
+    sess_warn = (f"\n{res['session_warning']}") if res.get("session_warning") else ""
+
+    # Per-timeframe 4-line structured blocks (5m / 15m / 30m / 1h / 4h / 1D / 1W)
+    tf_blocks = []
+    for k in TF_ORDER:
+        t = tfs.get(k) or {}
+        if not t.get("ready"):
+            continue
+        k_disp = k.lower() if k in ("1D", "1W") else k
+        far_s = f" · {t['ema20_far_warn']}" if t.get("ema20_far_warn") else ""
+        line1 = f"<b>{k_disp}</b> {t.get('stage_zh', '')} · {t.get('wave_summary', '')}{far_s}"
+        rsi_s = f" · RSI {t.get('rsi14', 50):.0f}" + (f" · {t['rsi_state']}" if t.get("rsi_state") else "")
+        gr_tags = [a for a in (t.get("alerts") or []) if ("★" in a or "TD" in a or "SKSD" in a or "GVR" in a)][:2]
+        gr_s = f" · <i>{'/'.join(gr_tags)}</i>" if gr_tags else ""
+        line2 = f"现在：{t.get('now_zh', t['dir_zh'])}{rsi_s}{gr_s}"
+        line3 = t.get("reversal_hint", "")
+        inv_p = t.get("inval_price")
+        inv_pct = t.get("inval_pct", 0.0)
+        inv_side = t.get("inval_side", "LONG")
+        if inv_p:
+            if t.get("inval_breached"):
+                if inv_side == "SHORT":
+                    line4 = f"⛔ 现价已在做空失效位 <code>${inv_p:.2f}</code> 之上：下跌判断已失效"
+                else:
+                    line4 = f"⛔ 现价已在做多失效位 <code>${inv_p:.2f}</code> 之下：上涨判断已失效"
+            else:
+                lbl = "做空失效位" if inv_side == "SHORT" else "做多失效位"
+                line4 = f"{lbl} <code>${inv_p:.2f}</code> ({inv_pct:+.1f}%)"
+        else:
+            line4 = ""
+        tf_blocks.append("\n".join(x for x in (line1, line2, line3, line4) if x))
+
+    # Active position watchdog block (if user set /pos)
     pos_block = ""
     if pos:
         pdir = pos["direction"]
@@ -1357,81 +1972,68 @@ def format_mtf_telegram(res, pos=None):
         rel_st = st_l if pdir == "LONG" else st_s
         pos_block = (
             f"\n📌 <b>你的持仓监控 ({pdir} @ ${entry:.2f} | 浮盈 {pnl:+.2f}%)</b>\n"
-            f"• 风险判定: {rel_rev['badge']} (风险度 {rel_rev['risk_score']}/100)\n"
-            f"• 操作建议: {rel_rev['action']}\n"
-            f"• SL1: <code>${rel_st['sl1']['price']:.2f}</code> ({rel_st['sl1'].get('adr_grade','')}) | SL2: <code>${rel_st['sl2']['price']:.2f}</code> | 底线: <code>${rel_st['sl3']['price']:.2f}</code>\n"
+            f"• 风险判定: {rel_rev['badge']} ({rel_rev['risk_score']}/100)\n"
+            f"• 止损阶梯: SL1 <code>${rel_st['sl1']['price']:.2f}</code> | SL2 <code>${rel_st['sl2']['price']:.2f}</code> | 底线 <code>${rel_st['sl3']['price']:.2f}</code>\n"
         )
 
-    champ_block = ""
+    # Volume & 10-Level Orderbook block
+    vol_lines = []
+    if vp:
+        vol_lines.append(f"• 量比 <code>{vp.get('daily_rvol', 1.0):.2f}</code>（{vp.get('daily_rvol_lbl', '正常')}；今日成交 {vp.get('today_vol_str', '-')}）")
+        vol_lines.append(f"• 最新 5m 成交量 = 同时段平均的 <code>{vp.get('tod_5m_rvol', 1.0):.1f}</code> 倍（{vp.get('tod_5m_lbl', '正常')}）")
+        if vp.get("ob_summary"):
+            vol_lines.append(f"• {vp['ob_summary']}\n  <i>挂单可随时撤，盘口仅作辅助参考</i>")
+    if av:
+        vol_lines.append(f"• ⚓ AVWAP 高/低/昨收: <code>${av.get('swing_high','-')}</code> / <code>${av.get('swing_low','-')}</code> / <code>${av.get('prev_close','-')}</code>")
     if ch:
-        av_str = (
-            f"高点AVWAP <code>${av.get('swing_high','-')}</code> / 低点 <code>${av.get('swing_low','-')}</code> / 昨收 <code>${av.get('prev_close','-')}</code>"
-            if av else "-"
-        )
-        setup_str = ("\n• 🏆 冠军狙击信号: <b>" + " | ".join(ch["setups"]) + "</b>") if ch.get("setups") else ""
-        champ_block = (
-            f"\n🏆 <b>冠军策略指标（AVWAP / ADR% / Kell / Gajjala）：</b>\n"
-            f"• ⚓ 机构成本线: {av_str}\n"
-            f"• 📏 20日 ADR%: <code>{ch.get('adr20_pct', 0)}%</code> (${ch.get('adr20_usd', 0)}) · {ch.get('adr_grade', '')}\n"
-            f"• 🌀 Kell 周期: {ch.get('kell_zh', '-')}\n"
-            f"• 📊 量价需求: {ch.get('vol_price_zh', '-')}{setup_str}\n"
-        )
+        setup_s = f" · <b>{' | '.join(ch['setups'][:2])}</b>" if ch.get("setups") else ""
+        vol_lines.append(f"• 🏆 冠军维度: ADR <code>{ch.get('adr20_pct', 0)}%</code> | {ch.get('kell_zh', '-')}{setup_s}")
 
-    ob_block = ""
-    ob = res.get("orderbook_lv3")
-    if ob:
-        bw = ob.get("bid_wall")
-        aw = ob.get("ask_wall")
-        bw_str = f"买墙 <code>${bw['price']:.2f}</code> ({bw['vol']:,}股)" if bw else ""
-        aw_str = f"卖墙 <code>${aw['price']:.2f}</code> ({aw['vol']:,}股)" if aw else ""
-        wall_line = " | ".join(x for x in (bw_str, aw_str) if x)
-        ob_block = f"• 📘 <b>Moomoo LV3 盘口:</b> {ob.get('bias_zh', '')}" + (f" · {wall_line}" if wall_line else "") + "\n"
+    # Trade Plan block (4-check gate + Caliber C+ + Obstacle + Real 3-5D Causal First-Hit Prob)
+    checks_str = " ".join(f"{'✅' if c['ok'] else '❌'}{c['label']}" for c in (tp.get("checks") or []))
+    plan_lines = [f"<b>{tp.get('status_zh', '⛔ 观望')}</b>"]
+    if checks_str:
+        plan_lines.append(checks_str)
+    if tp.get("status") in ("READY", "WAIT_PULLBACK") or (tp.get("tp1") and tp.get("direction") in ("LONG", "SHORT")):
+        hp = tp.get("hist_prob")
+        acc_str = f"（近45日同类因果回测方向对约 {hp['dir_acc']}% · n={hp['sample_n']}）" if hp else ""
+        plan_lines.append(f"方向：{tp.get('dir_zh', '-')} · 确认度 {tp.get('confidence_zh', '-')}{acc_str}")
+        if tp.get("status") != "NO_TRADE":
+            p1_prob = f" · {hp['window_zh']}先到机会约 <b>{hp['tp1_prob']}%</b>" if hp else ""
+            p2_prob = f" · 先到机会约 <b>{hp['tp2_prob']}%</b>" if hp else ""
+            plan_lines.append(f"• 参考入场 <code>${tp['entry']:.2f}</code>（现价）")
+            plan_lines.append(f"• 硬止损 SL <code>${tp['sl']:.2f}</code>（-{tp['sl_pct']:.2f}%，1R=${tp['r_val']:.2f}）")
+            plan_lines.append(
+                f"• TP1 <code>${tp['tp1']:.2f}</code>（+{tp['tp1_pct']:.1f}% · {tp['tp1_rr']}R）依据：{tp.get('tp1_basis_zh','')}{p1_prob}\n"
+                f"  <i>口径C+：达 TP1 先平 40%，剩余止损推至呼吸位 ${tp['breathe_sl']:.2f}（-0.25R）</i>"
+            )
+            plan_lines.append(f"• TP2 <code>${tp['tp2']:.2f}</code>（+{tp['tp2_pct']:.1f}% · {tp['tp2_rr']}R）{p2_prob}")
+            plan_lines.append(f"• 建议股数 <b>{tp['qty']} 股</b>（资金 ${tp['equity']:,.0f} × {tp['risk_pct']:.1f}% 风险）")
+            if tp.get("obstacle_zh"):
+                plan_lines.append(f"• ⚠️ {tp['obstacle_zh']}")
+            if hp:
+                plan_lines.append(f"<i>先到机会 = 过去约 45 个交易日同类情况下，{hp['window_zh']}内先到目标、没先碰止损的真实比例（n={hp['sample_n']}）</i>")
 
-    src_badge = "⚡Moomoo LV3" if res.get("data_source") == "MOOMOO_OPEND" else "Yahoo"
-    orb_str = f"ORB <code>${res['orb_low']:.2f}-${res['orb_high']:.2f}</code> | " if res.get("orb_high") else ""
-    vwap_str = f"VWAP <code>${res['vwap']:.2f}</code>" if res.get("vwap") else ""
-    now_myt_hm = datetime.datetime.now(tz=MYT).strftime("%H:%M MYT")
-
-    lq = res.get("live_quote") or {}
-    ext_line = ""
-    if lq.get("session") == "OVERNIGHT":
-        rng = f"区间 <code>${lq['session_low']:.2f}-${lq['session_high']:.2f}</code> · " if (lq.get("session_low") and lq.get("session_high")) else ""
-        reg = f"常规收盘 <code>${lq['regular_price']:.2f}</code>" if lq.get("regular_price") else ""
-        vol = f" · 夜盘量 {lq['volume']:,}" if lq.get("volume") else ""
-        if rng or reg:
-            ext_line = f"🌙 <b>美股24h夜盘实时:</b> {rng}{reg}{vol}\n"
-    elif lq.get("overnight_price") and lq.get("overnight_price") != px:
-        ext_line = f"🌙 夜盘参考: <code>${lq['overnight_price']:.2f}</code>\n"
-
-    bm_note = (
-        f"🥩 真实大肉空间达标 (1D ATR <code>{st_l.get('daily_atr_pct', 0)}%</code> · 真实结构 TP1 ≥ 3.5%)"
-        if (st_l.get("big_meat_ok") or st_s.get("big_meat_ok"))
-        else f"⚠️ <b>真实空间不足提示</b> (1D ATR 仅 <code>{st_l.get('daily_atr_pct', 0)}%</code>，结构目标不足 3.5%，如实展示不虚标)"
-    )
+    header_extra = []
+    if res.get("orb_high"):
+        header_extra.append(f"ORB <code>${res['orb_low']:.2f}-${res['orb_high']:.2f}</code>")
+    if res.get("vwap"):
+        header_extra.append(f"VWAP <code>${res['vwap']:.2f}</code>")
+    extra_line = (" | ".join(header_extra) + "\n") if header_extra else ""
 
     return (
-        f"🔮 <b>[{sym}] 7周期黄金雷达 × 冠军策略诊断</b> ({src_badge})\n"
-        f"现价 <code>${px:.2f}</code> ({res['chg_pct']:+.2f}%) · {res['session_tag']} {res['last_hm_et']} ET ({now_myt_hm})\n"
-        f"{ext_line}"
-        f"{orb_str}{vwap_str}\n"
-        f"{bm_note}\n"
-        f"{ob_block}"
-        f"━━━━━━━━━━━━━━━\n"
-        f"<b>{res['pred_zh']}</b> (5周期分 <code>{res['score_5tf']:+d}</code> · 7周期 <code>{res['bull_7']}多/{res['bear_7']}空</code>)\n"
-        f"💡 {res['verdict_zh']}\n"
-        f"{pos_block}{champ_block}\n"
-        f"📊 <b>5m–1W 各周期脚本信号：</b>\n"
-        + "\n".join(tf_lines)
-        + f"\n\n📉 <b>若做空(买跌)防暴涨检查：</b> {s_rev['badge']} ({s_rev['risk_score']}/100)\n"
-        f"  • SL1 紧止损: <code>${st_s['sl1']['price']:.2f}</code> (+{st_s['sl1']['pct']}% · {st_s['sl1'].get('adr_grade','')})\n"
-        f"  • SL2 防洗盘: <code>${st_s['sl2']['price']:.2f}</code> (+{st_s['sl2']['pct']}% · {st_s['sl2'].get('adr_grade','')})\n"
-        f"  • SL3 反转底线: <code>${st_s['sl3']['price']:.2f}</code> (+{st_s['sl3']['pct']}%)\n"
-        f"  • 🎯 真实结构目标: TP1 <code>${st_s['tp1']:.2f}</code> (+{st_s.get('tp1_pct', 0)}% · {st_s.get('tp1_basis_zh','')}) | TP2 <code>${st_s['tp2']:.2f}</code> (+{st_s.get('tp2_pct', 0)}%)\n"
-        f"\n📈 <b>若做多(买涨)防破位检查：</b> {l_rev['badge']} ({l_rev['risk_score']}/100)\n"
-        f"  • SL1 紧止损: <code>${st_l['sl1']['price']:.2f}</code> (-{st_l['sl1']['pct']}% · {st_l['sl1'].get('adr_grade','')})\n"
-        f"  • SL2 防洗盘: <code>${st_l['sl2']['price']:.2f}</code> (-{st_l['sl2']['pct']}% · {st_l['sl2'].get('adr_grade','')})\n"
-        f"  • SL3 破位底线: <code>${st_l['sl3']['price']:.2f}</code> (-{st_l['sl3']['pct']}%)\n"
-        f"  • 🎯 真实结构目标: TP1 <code>${st_l['tp1']:.2f}</code> (+{st_l.get('tp1_pct', 0)}% · {st_l.get('tp1_basis_zh','')}) | TP2 <code>${st_l['tp2']:.2f}</code> (+{st_l.get('tp2_pct', 0)}%)"
+        f"📊 <b>{sym} 多周期趋势</b> 现价 <code>${px:.2f}</code>（{res['chg_pct']:+.2f}% · {res['session_tag']} {res['last_hm_et']} ET · {src_badge} · {now_myt_hm}）\n"
+        f"🏷️ 代号确认：<code>US.{sym}</code> = {cname}{sess_warn}\n"
+        f"{extra_line}"
+        f"<i>每周期：第一行=阶段与波幅；「现在」=已收盘K线评分与黄金雷达（非预测）；下方=反转苗头与失效位</i>\n"
+        f"{pos_block}\n"
+        + "\n\n".join(tf_blocks)
+        + f"\n\n🧭 <b>综合</b>\n{res.get('conflict_zh') or res.get('verdict_zh', '')}\n"
+        f"\n📈 <b>量能与盘口 · 冠军维度</b>\n"
+        + "\n".join(vol_lines)
+        + f"\n\n🎯 <b>交易计划（方向看 4h/1h，入场看 15m · 零虚标）</b>\n"
+        + "\n".join(plan_lines)
+        + f"\n\n<i>失效位 = 最近摆动高/低点外加 0.2×ATR：收盘越过说明原方向判断已错。仅供参考，不构成投资建议。</i>"
     )
 
 

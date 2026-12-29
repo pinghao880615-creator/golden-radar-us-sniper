@@ -1131,7 +1131,11 @@ class TelegramOrbBot:
             with state_lock:
                 self.cfg = load_orb_config()
                 pos = (self.cfg.get("positions") or {}).get(sym)
-            res = mtf_trend_engine.analyze_symbol_mtf(sym, daily_bias=ctx["picks_map"].get(sym))
+                eq = float(self.cfg.get("equity") or 50000.0)
+                rp = float(self.cfg.get("risk_pct") or 1.0)
+            res = mtf_trend_engine.analyze_symbol_mtf(
+                sym, daily_bias=ctx["picks_map"].get(sym), equity=eq, risk_pct=rp
+            )
             self._send(mtf_trend_engine.format_mtf_telegram(res, pos=pos))
             return
 

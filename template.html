@@ -2730,29 +2730,52 @@
       const tfRows = MTF_TFS.map(k => {
         const t = (item.tfs || {})[k];
         if (!t || !t.ready) {
-          return `<tr class="text-[var(--muted-foreground)]"><td class="py-1.5 pr-2 font-mono font-bold">${k}</td><td colspan="6" class="py-1.5">数据不足</td></tr>`;
+          return `<tr class="text-[var(--muted-foreground)]"><td class="py-2 pr-2 font-mono font-bold">${k}</td><td colspan="5" class="py-2">数据不足</td></tr>`;
         }
         const col = mtfDirColor(t.dir);
-        const slopeTxt = t.rsmacd_slope > 0 ? `↗+${t.rsmacd_slope}` : t.rsmacd_slope < 0 ? `↘${t.rsmacd_slope}` : "→0";
-        const tdTxt = t.td_buy ? `买${t.td_buy}` : t.td_sell ? `卖${t.td_sell}` : "-";
-        const tags = (t.alerts || []).map(a => `<span class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[10px]">${a}</span>`).join(" ");
+        const tags = (t.alerts || []).slice(0, 2).map(a => `<span class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[10px]">${a}</span>`).join(" ");
+        const rsiVal = t.rsi14 != null ? Number(t.rsi14).toFixed(0) : "-";
+        const rsiBadge = t.rsi_state ? ` <span class="font-semibold" style="color:var(--warning)">${t.rsi_state}</span>` : "";
+        const farBadge = t.ema20_far_warn ? `<div class="text-[10px] font-semibold mt-0.5" style="color:var(--warning)">${t.ema20_far_warn}</div>` : "";
+        let invalHtml = `<span class="text-[var(--muted-foreground)]">-</span>`;
+        if (t.inval_price) {
+          if (t.inval_breached) {
+            invalHtml = `<span class="font-semibold text-[11px]" style="color:var(--error)">⛔ 已越过 $${Number(t.inval_price).toFixed(2)}（原判断失效）</span>`;
+          } else {
+            const lbl = t.inval_side === "SHORT" ? "做空失效位" : "做多失效位";
+            invalHtml = `<div class="font-mono text-[11px]"><span class="text-[var(--muted-foreground)]">${lbl}</span> <strong>$${Number(t.inval_price).toFixed(2)}</strong> <span class="text-[var(--muted-foreground)]">(${Number(t.inval_pct) >= 0 ? '+' : ''}${Number(t.inval_pct).toFixed(1)}%)</span></div>`;
+          }
+        }
         return `
           <tr>
-            <td class="py-1.5 pr-2 font-mono font-bold whitespace-nowrap">${k} <span class="text-[var(--muted-foreground)] font-normal">${t.label}</span></td>
-            <td class="py-1.5 px-2 font-semibold whitespace-nowrap" style="color:${col}">${t.dir_zh} <span class="font-mono">(${t.score >= 0 ? '+' : ''}${t.score})</span></td>
-            <td class="py-1.5 px-2 font-mono whitespace-nowrap">${t.rsmacd} <span class="text-[11px] text-[var(--muted-foreground)]">${slopeTxt}</span></td>
-            <td class="py-1.5 px-2 font-mono whitespace-nowrap" style="color:${t.sk < 22 ? 'var(--success)' : t.sk > 78 ? 'var(--error)' : 'var(--foreground)'}">${t.sk} / ${t.sd}</td>
-            <td class="py-1.5 px-2 font-mono whitespace-nowrap">${tdTxt}</td>
-            <td class="py-1.5 px-2 font-mono whitespace-nowrap">${t.rvol}x${t.gvr ? ' ⚡' : ''}</td>
-            <td class="py-1.5 pl-2"><div class="flex flex-wrap gap-1">${tags || '<span class="text-[var(--muted-foreground)]">-</span>'}</div></td>
+            <td class="py-2 pr-2 font-mono font-bold whitespace-nowrap align-top">${k} <span class="text-[var(--muted-foreground)] font-normal">${t.label}</span></td>
+            <td class="py-2 px-2 align-top">
+              <div class="font-semibold text-[11px]">${t.stage_zh || "-"}</div>
+              <div class="text-[11px] text-[var(--muted-foreground)] font-mono">${t.wave_summary || "-"}</div>
+              ${farBadge}
+            </td>
+            <td class="py-2 px-2 whitespace-nowrap align-top">
+              <div class="font-semibold" style="color:${col}">${t.now_zh || t.dir_zh}</div>
+              <div class="text-[11px] font-mono text-[var(--muted-foreground)]">RSI ${rsiVal}${rsiBadge} · RS ${t.rsmacd}</div>
+            </td>
+            <td class="py-2 px-2 align-top">
+              <div class="text-[11px]" style="color:${t.has_reversal_sign ? 'var(--warning)' : 'var(--foreground)'}">${t.reversal_hint || "-"}</div>
+              ${tags ? `<div class="flex flex-wrap gap-1 mt-1">${tags}</div>` : ""}
+            </td>
+            <td class="py-2 pl-2 whitespace-nowrap align-top">${invalHtml}</td>
           </tr>`;
       }).join("");
+
+      const vp = item.volume_profile || null;
+      const tp = item.trade_plan || null;
+      const tpCol = !tp || tp.status === "NO_TRADE" ? "var(--error)" : tp.status === "READY" ? "var(--success)" : "var(--warning)";
 
       focusEl.innerHTML = `
         <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
           <div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-mono text-xl font-bold">${item.symbol}</span>
+              ${item.company_name && item.company_name !== item.symbol ? `<span class="text-xs text-[var(--muted-foreground)]">US.${item.symbol} = ${item.company_name}</span>` : ""}
               <span class="font-mono text-lg font-bold">$${Number(item.price).toFixed(2)}</span>
               <span class="font-mono text-xs font-semibold px-2 py-0.5 rounded" style="color:${item.chg_pct >= 0 ? 'var(--success)' : 'var(--error)'};background:color-mix(in srgb, ${item.chg_pct >= 0 ? 'var(--success)' : 'var(--error)'} 12%, transparent)">${fmtSign(item.chg_pct)}</span>
               <span class="text-xs font-bold px-2.5 py-0.5 rounded-full border" style="color:${predCol};border-color:color-mix(in srgb, ${predCol} 45%, var(--border));background:color-mix(in srgb, ${predCol} 12%, transparent)">${item.pred_zh}</span>
@@ -2763,6 +2786,7 @@
               ${item.pmh ? ` · 盘前 PMH/PML $${item.pmh.toFixed(2)}/$${item.pml.toFixed(2)}` : ""}
               · 5周期得分 ${item.score_5tf >= 0 ? '+' : ''}${item.score_5tf} (${item.bull_5}多/${item.bear_5}空) · 7周期 ${item.bull_7}多/${item.bear_7}空
             </div>
+            ${item.session_warning ? `<div class="text-[11px] font-medium mt-1.5 px-2.5 py-1 rounded-lg border" style="color:var(--warning);border-color:color-mix(in srgb, var(--warning) 45%, var(--border));background:color-mix(in srgb, var(--warning) 10%, transparent)">${item.session_warning}</div>` : ""}
           </div>
           <div class="flex items-center gap-2">
             <button onclick="openInOrb('${item.symbol}')" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">⚡ 看 5m ORB 图</button>
@@ -2771,9 +2795,60 @@
 
         ${posStrip}
 
-        <!-- Plain Chinese Verdict -->
-        <div class="p-3 rounded-lg border bg-[var(--background)] text-xs leading-relaxed" style="border-color:color-mix(in srgb, ${predCol} 40%, var(--border))">
-          <span class="font-bold text-[var(--primary)]">💡 走势预测结论：</span>${item.verdict_zh}
+        <!-- Cross-TF Conflict Synthesis + Volume/Orderbook + 4-Check Honest Trade Plan -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 space-y-2.5 text-xs">
+            <div class="font-bold text-[var(--primary)]">🧭 大小周期冲突拆解 & 量能盘口</div>
+            <p class="leading-relaxed text-[var(--foreground)]">${item.conflict_zh || item.verdict_zh}</p>
+            ${vp ? `
+            <div class="pt-2 border-t border-[var(--border)] space-y-1 text-[11px] text-[var(--muted-foreground)]">
+              <div>• 量比 <strong class="font-mono text-[var(--foreground)]">${vp.daily_rvol}</strong>（${vp.daily_rvol_lbl}；今日成交 <span class="font-mono">${vp.today_vol_str}</span>）</div>
+              <div>• 最新 5m 成交量 = 同时段平均的 <strong class="font-mono text-[var(--foreground)]">${vp.tod_5m_rvol} 倍</strong>（${vp.tod_5m_lbl}）</div>
+              ${vp.ob_summary ? `<div>• ${vp.ob_summary}<div class="text-[10px] opacity-80">挂单可随时撤，盘口仅作辅助参考</div></div>` : ""}
+            </div>` : ""}
+          </div>
+
+          <div class="lg:col-span-7 rounded-xl border p-3.5 bg-[var(--background)] space-y-2.5 text-xs" style="border-color:color-mix(in srgb, ${tpCol} 45%, var(--border))">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-bold">🎯 交易计划（方向看 4h/1h，入场看 15m · 零虚标）</span>
+              ${tp && tp.confidence_zh ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border" style="color:${tpCol};border-color:color-mix(in srgb, ${tpCol} 45%, var(--border))">确认度 ${tp.confidence_zh}</span>` : ""}
+            </div>
+            ${tp ? `
+              <div class="font-semibold" style="color:${tpCol}">${tp.status_zh}</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${(tp.checks || []).map(c => `<span class="text-[11px] px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)]">${c.ok ? "✅" : "❌"} ${c.label}</span>`).join("")}
+              </div>
+              ${tp.status !== "NO_TRADE" && tp.tp1 ? `
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono">
+                  <div class="p-2 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                    <div class="text-[10px] text-[var(--muted-foreground)] font-sans">参考入场 (${tp.dir_zh})</div>
+                    <div class="font-bold text-sm">$${Number(tp.entry).toFixed(2)}</div>
+                    <div class="text-[10px] text-[var(--muted-foreground)]">${tp.qty} 股 (${tp.risk_pct}%风险)</div>
+                  </div>
+                  <div class="p-2 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                    <div class="text-[10px] text-[var(--muted-foreground)] font-sans">硬止损 SL</div>
+                    <div class="font-bold text-sm" style="color:var(--error)">$${Number(tp.sl).toFixed(2)}</div>
+                    <div class="text-[10px] text-[var(--muted-foreground)]">-${tp.sl_pct}% (1R=$${tp.r_val})</div>
+                  </div>
+                  <div class="p-2 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                    <div class="text-[10px] text-[var(--muted-foreground)] font-sans">TP1 (${tp.tp1_rr}R 锁40%)</div>
+                    <div class="font-bold text-sm" style="color:var(--success)">$${Number(tp.tp1).toFixed(2)}</div>
+                    <div class="text-[10px]" style="color:var(--success)">+${tp.tp1_pct}%${tp.hist_prob ? ` · 先到${tp.hist_prob.tp1_prob}%` : ""}</div>
+                  </div>
+                  <div class="p-2 rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                    <div class="text-[10px] text-[var(--muted-foreground)] font-sans">TP2 (${tp.tp2_rr}R)</div>
+                    <div class="font-bold text-sm" style="color:var(--success)">$${Number(tp.tp2).toFixed(2)}</div>
+                    <div class="text-[10px]" style="color:var(--success)">+${tp.tp2_pct}%${tp.hist_prob ? ` · 先到${tp.hist_prob.tp2_prob}%` : ""}</div>
+                  </div>
+                </div>
+                <div class="text-[11px] text-[var(--muted-foreground)] space-y-0.5">
+                  <div>📐 TP1 真实依据：${tp.tp1_basis_zh || "-"} · 口径C+呼吸止损 <span class="font-mono text-[var(--foreground)]">$${Number(tp.breathe_sl).toFixed(2)}</span></div>
+                  ${tp.obstacle_zh ? `<div class="font-semibold" style="color:var(--warning)">⚠️ ${tp.obstacle_zh}</div>` : ""}
+                  ${tp.hist_prob ? `<div class="text-[10px]">近45日同类1h因果回测(n=${tp.hist_prob.sample_n})：${tp.hist_prob.window_zh}内方向对约 ${tp.hist_prob.dir_acc}% · 先到 TP1 约 ${tp.hist_prob.tp1_prob}%</div>` : ""}
+                </div>
+              ` : ""}
+            ` : `<div class="text-[var(--muted-foreground)]">${item.verdict_zh}</div>`}
+          </div>
         </div>
 
         ${(() => {
@@ -2863,18 +2938,17 @@
           </div>
         </div>
 
-        <!-- 7-Timeframe Golden Radar Script Detail Table -->
+        <!-- 7-Timeframe Structural Stage, Reversal Hints & Invalidation Table -->
         <div class="overflow-x-auto pt-1">
+          <div class="text-[11px] text-[var(--muted-foreground)] mb-1.5">每周期：第一列=过去走到哪个阶段与波幅；「现在」=已收盘K线评分与RSI（非预测）；右侧=反转苗头、黄金雷达标签与独立失效位（摆动高/低点 ± 0.2×ATR）</div>
           <table class="w-full text-xs text-left border-collapse">
             <thead>
               <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
                 <th class="py-1.5 pr-2">周期</th>
-                <th class="py-1.5 px-2">脚本方向 (分)</th>
-                <th class="py-1.5 px-2">RSMACD & 斜率</th>
-                <th class="py-1.5 px-2">SK / SD</th>
-                <th class="py-1.5 px-2">TD九转</th>
-                <th class="py-1.5 px-2">量能 RVOL</th>
-                <th class="py-1.5 pl-2">关键预警标签</th>
+                <th class="py-1.5 px-2">阶段 & 波幅 / EMA20乖离</th>
+                <th class="py-1.5 px-2">现在 (已收盘评分 / RSI)</th>
+                <th class="py-1.5 px-2">反转苗头 & 黄金雷达信号</th>
+                <th class="py-1.5 pl-2">独立失效位</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-[var(--border)]">${tfRows}</tbody>
@@ -5696,6 +5770,49 @@
       ["4H结构前低", "4H Swing Low"],
       ["1D波段前高", "1D Swing High"],
       ["1D波段前低", "1D Swing Low"],
+      ["🧭 大小周期冲突拆解 & 量能盘口", "🧭 Cross-TF Conflict Synthesis & Volume/Orderbook"],
+      ["🎯 交易计划（方向看 4h/1h，入场看 15m · 零虚标）", "🎯 Trade Plan (4h/1h Direction · 15m Entry · Zero Inflation)"],
+      ["阶段 & 波幅 / EMA20乖离", "Stage & Wave / EMA20 Stretch"],
+      ["现在 (已收盘评分 / RSI)", "Now (Closed-Bar Score / RSI)"],
+      ["反转苗头 & 黄金雷达信号", "Reversal Signs & Golden Radar"],
+      ["独立失效位", "Invalidation Level"],
+      ["做多失效位", "Long Invalidation"],
+      ["做空失效位", "Short Invalidation"],
+      ["⛔ 已越过", "⛔ Breached"],
+      ["（原判断失效）", " (Invalidated)"],
+      ["4h 有方向", "4h Direction"],
+      ["1h 同向", "1h Aligned"],
+      ["15m 回调结束", "15m Pullback Done"],
+      ["量能不低于平均", "Vol ≥ Avg"],
+      ["① 筑底", "① Basing"],
+      ["② 上涨", "② Uptrend"],
+      ["③ 高位横盘", "③ Topping Range"],
+      ["④ 下跌", "④ Downtrend"],
+      ["🟢 强势上涨", "🟢 Strong Up"],
+      ["🟩 偏涨", "🟩 Bullish"],
+      ["🟩 弱偏涨", "🟩 Mild Bull"],
+      ["🔴 强势下跌", "🔴 Strong Down"],
+      ["🟥 偏跌", "🟥 Bearish"],
+      ["🟥 弱偏跌", "🟥 Mild Bear"],
+      ["⚠️ 超卖", "⚠️ Oversold"],
+      ["⚠️ 超买", "⚠️ Overbought"],
+      ["👀 有苗头 · 反弹迹象:", "👀 Early Turn · Bounce Sign:"],
+      ["👀 有苗头 · 回落迹象:", "👀 Early Turn · Pullback Sign:"],
+      ["RSI 底背离（价格新低、动能没新低）", "RSI Bull Divergence (Lower Low, Higher RSI)"],
+      ["RSI 顶背离（价格新高、动能没新高）", "RSI Bear Divergence (Higher High, Lower RSI)"],
+      ["阳包阴吞没", "Bullish Engulfing"],
+      ["阴包阳吞没", "Bearish Engulfing"],
+      ["长下影线（下方有买盘承接）", "Long Lower Wick (Buying Absorption)"],
+      ["长上影线（上方遇抛压）", "Long Upper Wick (Overhead Selling)"],
+      ["接近前高阻力", "Near Prior Swing High"],
+      ["接近前低支撑", "Near Prior Swing Low"],
+      ["暂无反弹迹象，但已超卖，不宜追空", "No bounce sign yet, but oversold — avoid chasing shorts"],
+      ["暂无回落迹象，但已超买，不宜追多", "No pullback sign yet, but overbought — avoid chasing longs"],
+      ["暂无反弹迹象，下跌延续中", "No bounce sign — downtrend intact"],
+      ["暂无回落迹象，上涨延续中", "No pullback sign — uptrend intact"],
+      ["多空拉锯震荡，等待明确方向突破", "Range-bound chop — wait for clean breakout"],
+      ["确认度", "Confidence"],
+      ["挂单可随时撤，盘口仅作辅助参考", "Resting orders can cancel anytime — orderbook is auxiliary only"],
       ["1.25×日ATR真实波幅", "1.25×Daily ATR"],
       ["大肉 TP1", "Big-Meat TP1"],
       ["🎯 大肉 TP1 / TP2", "🎯 Big-Meat TP1 / TP2"],
