@@ -125,12 +125,13 @@ def _run_moomoo_cli(args, timeout=12):
         return None
     cmd = [cli, "--token-file", tok] + list(args) + ["--format", "json"]
     env = os.environ.copy()
-    env.setdefault("HOME", os.path.dirname(os.path.dirname(tok)) if tok.endswith("/.moomoo/token.json") else BASE_DIR)
+    env["HOME"] = os.path.dirname(os.path.dirname(tok)) if tok.endswith("/.moomoo/token.json") else BASE_DIR
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
         if proc.returncode != 0:
-            err_msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:200]
+            err_msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:240]
             _CLI_LAST_ERR = err_msg
+            print(f"[Moomoo CLI] cmd={args[:3]} failed: {err_msg}")
             if any(k in err_msg.lower() for k in ("unauth", "expired", "sign in", "login", "token")):
                 _CLI_FAIL_UNTIL = time.time() + 60.0
             return None
