@@ -464,8 +464,10 @@ def _fetch_moomoo_cli_quotes_batch(symbols):
         sess_vol = int(float(active_obj.get("volume") or 0)) if (active_obj and active_obj.get("volume") is not None) else (
             int(float(r.get("volume") or 0)) if r.get("volume") is not None else None
         )
+        comp_name = str(r.get("name") or r.get("stock_name") or r.get("security_name") or "").strip()
         out[sym] = {
             "symbol": sym,
+            "name": comp_name or None,
             "price": round(px, 2),
             "regular_price": round(last_p, 2) if last_p else None,
             "prev_close": round(prev_c, 2) if prev_c else None,
@@ -488,19 +490,45 @@ def _fetch_moomoo_cli_orderbook(symbol):
     ready, _, _ = _moomoo_cli_ready()
     if not ready or symbol in _YAHOO_ONLY_SYMBOLS or symbol.startswith("^"):
         return None
-    raw = _run_moomoo_cli(["order-book", _to_moomoo_code(symbol)], timeout=8)
-    if not isinstance(raw, dict):
+    raw = _run_moomoo_cli(["order-book", _to_moomoo_code(symbol), "--num", "10"], timeout=8)
+    if raw is None:
         return None
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else raw
-    bids_raw = data.get("bid") or data.get("bids") or data.get("Bid") or data.get("bid_list") or []
-    asks_raw = data.get("ask") or data.get("asks") or data.get("Ask") or data.get("ask_list") or []
+    # Unwrap list or nested data / order_book containers
+    data = raw[0] if (isinstance(raw, list) and raw and isinstance(raw[0], dict)) else raw
+    if not isinstance(data, dict):
+        return None
+    for nest_k in ("data", "order_book", "orderbook", "depth"):
+        sub = data.get(nest_k)
+        if isinstance(sub, dict):
+            data = sub
+        elif isinstance(sub, list) and sub and isinstance(sub[0], dict):
+            data = sub[0]
+
+    bids_raw = (
+        data.get("bid")
+        or data.get("bids")
+        or data.get("Bid")
+        or data.get("bid_list")
+        or data.get("order_book_bid_list")
+        or data.get("buy")
+        or []
+    )
+    asks_raw = (
+        data.get("ask")
+        or data.get("asks")
+        or data.get("Ask")
+        or data.get("ask_list")
+        or data.get("order_book_ask_list")
+        or data.get("sell")
+        or []
+    )
 
     def _norm_levels(arr):
         out = []
         for x in arr:
             if isinstance(x, dict):
-                p = _safe_float(x.get("price"))
-                v = int(float(x.get("volume") or x.get("vol") or x.get("size") or 0))
+                p = _safe_float(x.get("price") or x.get("px"))
+                v = int(float(x.get("volume") or x.get("vol") or x.get("size") or x.get("qty") or x.get("quantity") or x.get("order_volume") or 0))
                 if p and v > 0:
                     out.append((p, v))
             elif isinstance(x, (list, tuple)) and len(x) >= 2:

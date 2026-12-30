@@ -2008,7 +2008,7 @@ class TelegramOrbBot:
                         f"发送 <code>/check {sym}</code> 查看完整 7 周期明细。"
                     )
 
-                # 3. Watchlist 7-TF Strong Resonance Alert (Full Session 04:00-20:00 ET, Big-Meat Elasticity Gate!)
+                # 3. Watchlist 7-TF Strong Resonance Alert (Full Session + Overnight, Big-Meat Elasticity Gate!)
                 st_l = (res.get("stops") or {}).get("LONG") or {}
                 if res["pred_dir"] in ("STRONG_UP", "STRONG_DOWN") and (st_l.get("big_meat_ok", True) or sym in positions):
                     kind = f"MTF_{res['pred_dir']}"
@@ -2024,6 +2024,25 @@ class TelegramOrbBot:
                             f"• 结论: {res['verdict_zh']}\n"
                             f"发送 <code>/check {sym}</code> 查看完整 7 周期明细与三级止损价。"
                         )
+
+                # 4. Proactive High-Risk TF Reversal Alert (↗️ / ↘️ 30m/1h/4h 下跌中出现反弹迹象 / 上涨中出现回落迹象)
+                for tf_k in ("30m", "1h", "4h"):
+                    tf_obj = (res.get("tfs") or {}).get(tf_k) or {}
+                    if (
+                        tf_obj.get("ready")
+                        and tf_obj.get("rev_severity") == "HIGH"
+                        and abs(tf_obj.get("score", 0)) >= 25
+                        and tf_obj.get("rev_reasons")
+                    ):
+                        rkind = f"TFREV_{tf_k}_{tf_obj.get('rev_side', 'BOUNCE')}"
+                        if self._can_alert(sym, rkind, cooldown_sec=7200):
+                            self._send(mtf_trend_engine.format_tf_reversal_alert(res, tf_k))
+                            break
+
+                # 5. Proactive 4/4 Volatility Squeeze / Box Coil Alert (🧰 正在蓄力 4/4)
+                sq = res.get("squeeze") or {}
+                if sq.get("score", 0) >= 4 and self._can_alert(sym, "SQUEEZE_4_4", cooldown_sec=10800):
+                    self._send(mtf_trend_engine.format_squeeze_coil_alert(res))
             except Exception as e:
                 print(f"[MTF Bot] [{sym}] 扫描异常: {e}")
 
@@ -2114,6 +2133,24 @@ class TelegramOrbBot:
                                 f"发 <code>/check {html.escape(sym)}</code> 查看完整交易计划。",
                             )
 
+                    # 2b. Guest's OWN Watchlist High-Risk TF Reversal & 4/4 Squeeze Alerts
+                    for tf_k in ("30m", "1h", "4h"):
+                        tf_obj = (res.get("tfs") or {}).get(tf_k) or {}
+                        if (
+                            tf_obj.get("ready")
+                            and tf_obj.get("rev_severity") == "HIGH"
+                            and abs(tf_obj.get("score", 0)) >= 25
+                            and tf_obj.get("rev_reasons")
+                        ):
+                            rkind = f"TFREV_{tf_k}_{tf_obj.get('rev_side', 'BOUNCE')}"
+                            if self._guest_can_alert(gcid, sym, rkind, cooldown_sec=7200):
+                                self._send_to(gcid, mtf_trend_engine.format_tf_reversal_alert(res, tf_k))
+                                break
+
+                    sq = res.get("squeeze") or {}
+                    if sq.get("score", 0) >= 4 and self._guest_can_alert(gcid, sym, "SQUEEZE_4_4", cooldown_sec=10800):
+                        self._send_to(gcid, mtf_trend_engine.format_squeeze_coil_alert(res))
+
                     # 3. Guest's OWN Risk-News Alert (30-min shared cache, 6h per-headline cooldown)
                     news_items = guest_manager.fetch_cached_risk_news(sym, ttl_sec=1800)
                     for item in news_items:
@@ -2192,9 +2229,9 @@ class TelegramOrbBot:
         pm = self.cfg.get("push_mode", "full")
         g_state = "🟢 已开放" if (guest_manager and guest_manager.is_guests_enabled()) else "🔒 已关闭"
         self._send(
-            f"🚀 <b>黄金雷达 × 7周期趋势 × ORB 全时段雷达已上线</b>\n"
+            f"🚀 <b>黄金雷达 × 7周期趋势 × ORB 24h 全时段雷达已上线</b>\n"
             f"监控: <code>{', '.join(self.cfg['watchlist'])}</code> | 资金: <code>${self.cfg['equity']:,.0f}</code>\n"
-            f"推送时段: <b>{'全时段 04:00–20:00 ET (盘前+盘中+盘后)' if pm == 'full' else '常规盘 09:30–16:00 ET'}</b> | {sess['dst_label']}\n"
+            f"推送时段: <b>{'24h 全时段 (盘前+盘中+盘后+夜盘蓄力/反转预警)' if pm == 'full' else '常规盘 09:30–16:00 ET'}</b> | {sess['dst_label']}\n"
             f"访客模式: <b>{g_state}</b>（发 <code>/guests on|off</code> 切换）\n"
             f"24h 可随时发 <code>/check TSLA</code> 查走势与止损，发 <code>/pos SHORT TSLA 395</code> 开启持仓防轧空盯盘！"
         )
@@ -2202,25 +2239,27 @@ class TelegramOrbBot:
             now_u = datetime.datetime.now(tz=datetime.timezone.utc)
             now_et = now_u.astimezone(ET)
             t = now_et.time()
+            wd = now_et.weekday()  # 0=Mon..4=Fri, 5=Sat, 6=Sun
             today_str = now_et.strftime("%Y-%m-%d")
 
-            # Weekend guard: pause auto-push on Sat/Sun (commands remain 24/7 online!)
-            if now_et.weekday() >= 5:
+            # True US 24h market guard: pause ONLY during real weekend (Fri 20:00 ET -> Sun 20:00 ET)
+            is_weekend_closed = (wd == 5) or (wd == 6 and t < datetime.time(20, 0)) or (wd == 4 and t >= datetime.time(20, 0))
+            if is_weekend_closed:
                 time.sleep(30)
                 continue
 
-            # 04:00 ET Pre-market new trading day reset
-            if datetime.time(4, 0) <= t < datetime.time(4, 10) and self.pre_reset_date != today_str:
+            # 04:00 ET Pre-market new trading day reset (Mon–Fri)
+            if wd < 5 and datetime.time(4, 0) <= t < datetime.time(4, 10) and self.pre_reset_date != today_str:
                 self.pushed_keys.clear()
                 self.orb_announced.clear()
                 self.cooldown_map.clear()
                 self._guest_cooldown_map.clear()
                 self._brief_sent_keys.clear()
                 self.pre_reset_date = today_str
-                self._send(f"🌅 <b>美股新交易日盘前 ({today_str} 04:00 ET) 已启动</b>\n全时段 7周期 + ORB 监控已就绪。")
+                self._send(f"🌅 <b>美股新交易日盘前 ({today_str} 04:00 ET) 已启动</b>\n全时段 7周期 + ORB + 蓄力/反转监控已就绪。")
 
-            # 09:25 ET RTH open reset
-            if datetime.time(9, 25) <= t < datetime.time(9, 30) and self.last_reset_date != today_str:
+            # 09:25 ET RTH open reset (Mon–Fri)
+            if wd < 5 and datetime.time(9, 25) <= t < datetime.time(9, 30) and self.last_reset_date != today_str:
                 self.pushed_keys.clear()
                 self.orb_announced.clear()
                 self.last_reset_date = today_str
@@ -2229,10 +2268,10 @@ class TelegramOrbBot:
                     wl = list(self.cfg["watchlist"])
                 self._send(f"🔔 <b>美股常规盘即将开盘 ({today_str} 09:30 ET)</b>\n即将构建 15m ORB，监控列表: <code>{', '.join(wl)}</code>")
 
-            # 15:50 ET RTH closing bell reminder
-            if datetime.time(15, 50) <= t < datetime.time(15, 55) and self.close_warned_date != today_str:
+            # 15:50 ET RTH closing bell reminder (Mon–Fri)
+            if wd < 5 and datetime.time(15, 50) <= t < datetime.time(15, 55) and self.close_warned_date != today_str:
                 self.close_warned_date = today_str
-                self._send("🔔 <b>【常规盘尾盘提醒 15:50 ET】</b>\n距离美股 16:00 收盘仅剩 10 分钟，若做纯日内单请提前处理仓位；盘后 ETH 监控将继续在线至 20:00 ET。")
+                self._send("🔔 <b>【常规盘尾盘提醒 15:50 ET】</b>\n距离美股 16:00 收盘仅剩 10 分钟，若做纯日内单请提前处理仓位；盘后与夜盘监控将继续在线。")
 
             with state_lock:
                 self.cfg = load_orb_config()
@@ -2244,12 +2283,14 @@ class TelegramOrbBot:
                 push_mode = self.cfg.get("push_mode", "full")
                 admin_brief = bool(self.cfg.get("brief_enabled", True))
 
-            # Scheduled Morning (08:30 ET) & Evening (16:15 ET) isolated personal briefings
-            self._run_scheduled_briefings(now_et, today_str, wl, positions, admin_brief)
+            # Scheduled Morning (08:30 ET) & Evening (16:15 ET) isolated personal briefings (Mon–Fri)
+            if wd < 5:
+                self._run_scheduled_briefings(now_et, today_str, wl, positions, admin_brief)
 
-            in_full = datetime.time(4, 0) <= t < datetime.time(20, 0)
-            in_rth = datetime.time(9, 45) <= t < datetime.time(16, 0)
-            should_scan = in_full if push_mode == "full" else (datetime.time(9, 30) <= t < datetime.time(16, 0))
+            in_eth_rth = (wd < 5) and (datetime.time(4, 0) <= t < datetime.time(20, 0))
+            in_overnight = not in_eth_rth  # Sun 20:00..Mon 04:00 & Mon-Thu 20:00..04:00 ET
+            in_rth = (wd < 5) and (datetime.time(9, 45) <= t < datetime.time(16, 0))
+            should_scan = True if push_mode == "full" else ((wd < 5) and (datetime.time(9, 30) <= t < datetime.time(16, 0)))
 
             if not should_scan:
                 time.sleep(25)
@@ -2294,11 +2335,20 @@ class TelegramOrbBot:
                     except Exception as e:
                         print(f"[ORB Bot] [{sym}] 扫描异常: {e}")
 
-            # B. Full-Session 7-TF Resonance + Active Position Anti-Bounce/Stop Watchdog (every ~90s across 04:00-20:00 ET)
+            # B. 24h Full-Session 7-TF Resonance + Reversal + 4/4 Squeeze + Active Position Watchdog
+            #    (90s during 04:00-20:00 ET, gentle 300s during 20:00-04:00 ET overnight)
             now_ts = time.time()
-            if now_ts - self.last_mtf_scan_ts >= self.mtf_interval:
+            eff_interval = 300 if in_overnight else self.mtf_interval
+            if now_ts - self.last_mtf_scan_ts >= eff_interval:
                 self.last_mtf_scan_ts = now_ts
-                sess_tag = "盘前 ETH" if t < datetime.time(9, 30) else ("盘中 RTH" if t < datetime.time(16, 0) else "盘后 ETH")
+                if in_overnight:
+                    sess_tag = "夜盘 OVERNIGHT"
+                elif t < datetime.time(9, 30):
+                    sess_tag = "盘前 ETH"
+                elif t < datetime.time(16, 0):
+                    sess_tag = "盘中 RTH"
+                else:
+                    sess_tag = "盘后 ETH"
                 mtf_cache = {}
                 self._run_mtf_and_position_alerts(wl, positions, ctx, sess_tag, mtf_cache=mtf_cache)
                 self._run_guest_alerts(ctx, sess_tag, mtf_cache=mtf_cache)

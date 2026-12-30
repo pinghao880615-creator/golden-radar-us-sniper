@@ -384,6 +384,17 @@ def analyze_single_tf(tf_name, bars):
     if recent_sell_sig:
         score -= 14.0
 
+    # Structural MA guard: an oversold SKSD gold cross is a bounce warning, NEVER a bullish trend
+    # when price is strictly below EMA9, EMA20, and MA50 (fixes -74% 1W downtrends showing +2 bullish!)
+    below_all_ma = c < e20 and e9 < e20 and (m50 is None or c < m50)
+    above_all_ma = c > e20 and e9 > e20 and (m50 is None or c > m50)
+    if below_all_ma:
+        cap_bear = -36.0 if (c < e20 * 0.92 and (m50 is None or c < m50 * 0.90)) else -15.0
+        score = min(score, cap_bear)
+    elif above_all_ma:
+        floor_bull = 36.0 if (c > e20 * 1.08 and (m50 is None or c > m50 * 1.10)) else 15.0
+        score = max(score, floor_bull)
+
     score = int(round(max(-100.0, min(100.0, score))))
 
     if score >= 35:
@@ -486,8 +497,29 @@ def analyze_single_tf(tf_name, bars):
     ema20_far_warn = f"⚠️ 离 EMA20 {ema20_atr_dist:+.1f} ATR，偏远" if abs(ema20_atr_dist) >= 2.0 else ""
     rsi_state = "⚠️ 超卖" if rsi_now <= 30.0 else ("⚠️ 超买" if rsi_now >= 70.0 else "")
 
-    # Real Candlestick Pattern + RSI Divergence + Golden Radar Reversal Sign Detection
-    rev_signs = []
+    # Multi-Signal Institutional Reversal Sign Detection (BOS + RSI Div/Turn + Engulfing + Long Wick + Vol Close + Golden Radar)
+    strong_reasons = []
+    soft_reasons = []
+    bos_triggered = False
+    rev_side = "BOUNCE" if score <= 0 else "PULLBACK"
+
+    # 1. Market Structure Break / BOS (closing beyond recent bounce high or pullback low)
+    if n >= 10:
+        bos_win = bars[max(0, i - 8) : max(0, i - 1)]
+        if bos_win:
+            if score <= -12:
+                # Find local swing high among prior bars (excluding the very first bar of a steep drop)
+                recent_bounce_hi = max(b["h"] for b in bos_win[-5:])
+                if c > recent_bounce_hi and c > bars[i]["o"]:
+                    strong_reasons.append("收盘突破最近反弹高点（下跌结构被破坏）")
+                    bos_triggered = True
+            elif score >= 12:
+                recent_pull_lo = min(b["l"] for b in bos_win[-5:])
+                if c < recent_pull_lo and c < bars[i]["o"]:
+                    strong_reasons.append("收盘跌破最近回调低点（上涨结构被破坏）")
+                    bos_triggered = True
+
+    # 2. RSI Divergence
     if n >= 24:
         p1_slice = range(n - 20, n - 10)
         p2_slice = range(n - 10, n)
@@ -496,57 +528,92 @@ def analyze_single_tf(tf_name, bars):
         if p1_r and p2_r:
             lo1, lo2 = min(lows[k] for k in p1_slice), min(lows[k] for k in p2_slice)
             hi1, hi2 = max(highs[k] for k in p1_slice), max(highs[k] for k in p2_slice)
-            if score < 0 and lo2 < lo1 * 0.998 and min(p2_r) > min(p1_r) + 2.5:
-                rev_signs.append("👀 有苗头 · 反弹迹象: RSI 底背离（价格新低、动能没新低）")
+            if score <= 0 and lo2 < lo1 * 0.998 and min(p2_r) > min(p1_r) + 2.5:
+                strong_reasons.append("RSI 底背离（价格新低、动能没新低）")
             elif score > 0 and hi2 > hi1 * 1.002 and max(p2_r) < max(p1_r) - 2.5:
-                rev_signs.append("👀 有苗头 · 回落迹象: RSI 顶背离（价格新高、动能没新高）")
+                strong_reasons.append("RSI 顶背离（价格新高、动能没新高）")
 
+    # 3. RSI Turning Out of Oversold / Overbought
+    prev_rsi = rsi14_arr[i - 1] if (i >= 1 and rsi14_arr[i - 1] is not None) else None
+    if prev_rsi is not None:
+        if score <= 0 and prev_rsi <= 32.0 and rsi_now >= prev_rsi + 2.0:
+            strong_reasons.append("RSI 从超卖区回升")
+        elif score > 0 and prev_rsi >= 68.0 and rsi_now <= prev_rsi - 2.0:
+            strong_reasons.append("RSI 从超买区回落")
+
+    # 4. Candlestick Engulfing + Long Rejection Wick + Volume Absorption Close
     cur_b = bars[i]
     prev_b = bars[i - 1]
     body = abs(cur_b["c"] - cur_b["o"])
     bar_rng = max(1e-6, cur_b["h"] - cur_b["l"])
     upper_wick = cur_b["h"] - max(cur_b["o"], cur_b["c"])
     lower_wick = min(cur_b["o"], cur_b["c"]) - cur_b["l"]
+    close_pos = (cur_b["c"] - cur_b["l"]) / bar_rng
 
     if prev_b["c"] < prev_b["o"] and cur_b["c"] > cur_b["o"] and cur_b["c"] >= prev_b["o"] and cur_b["o"] <= prev_b["c"]:
         if score <= 0:
-            rev_signs.append("👀 有苗头 · 反弹迹象: 阳包阴吞没")
+            strong_reasons.append("阳包阴吞没")
     elif prev_b["c"] > prev_b["o"] and cur_b["c"] < cur_b["o"] and cur_b["c"] <= prev_b["o"] and cur_b["o"] >= prev_b["c"]:
-        if score >= 0:
-            rev_signs.append("👀 有苗头 · 回落迹象: 阴包阳吞没")
+        if score > 0:
+            strong_reasons.append("阴包阳吞没")
 
-    if not rev_signs:
-        if score <= 0 and lower_wick >= max(body * 1.7, bar_rng * 0.45):
-            rev_signs.append("👀 有苗头 · 反弹迹象: 长下影线（下方有买盘承接）")
-        elif score >= 0 and upper_wick >= max(body * 1.7, bar_rng * 0.45):
-            rev_signs.append("👀 有苗头 · 回落迹象: 长上影线（上方遇抛压）")
+    if score <= 0 and lower_wick >= max(body * 1.6, bar_rng * 0.42):
+        strong_reasons.append("长下影线（下方有买盘承接）")
+    elif score > 0 and upper_wick >= max(body * 1.6, bar_rng * 0.42):
+        strong_reasons.append("长上影线（上方遇抛压）")
 
-    if not rev_signs:
-        if score <= 0 and (recent_gold or td_b >= 8 or recent_buy_sig):
-            rev_signs.append(f"👀 有苗头 · 反弹迹象: 黄金雷达 {'/'.join(alerts[:2])}")
-        elif score >= 0 and (recent_death or td_s >= 8 or recent_sell_sig):
-            rev_signs.append(f"👀 有苗头 · 回落迹象: 黄金雷达 {'/'.join(alerts[:2])}")
-        elif score > 0 and swing_high > 0 and (swing_high - c) / c <= 0.007:
-            rev_signs.append("👀 有苗头 · 回落迹象: 接近前高阻力")
+    if rvol[i] >= 1.3:
+        if score <= 0 and close_pos >= 0.65:
+            strong_reasons.append("放量且收在 K 线上半部")
+        elif score > 0 and close_pos <= 0.35:
+            strong_reasons.append("放量且收在 K 线下半部")
+
+    # 5. Golden Radar Exhaustion / Turn Signals
+    if score <= 0 and (recent_gold or td_b >= 8 or recent_buy_sig):
+        gr_hit = [a for a in alerts if ("TD买" in a or "超卖金叉" in a or "★BUY" in a)]
+        if gr_hit:
+            strong_reasons.append(f"黄金雷达 {'/'.join(gr_hit[:2])}")
+    elif score > 0 and (recent_death or td_s >= 8 or recent_sell_sig):
+        gr_hit = [a for a in alerts if ("TD卖" in a or "超买死叉" in a or "★SELL" in a)]
+        if gr_hit:
+            strong_reasons.append(f"黄金雷达 {'/'.join(gr_hit[:2])}")
+
+    # 6. Soft proximity cue (only shown if no stronger reversal pattern fired)
+    if not strong_reasons:
+        if score > 0 and swing_high > 0 and (swing_high - c) / c <= 0.007:
+            soft_reasons.append("接近前高阻力")
         elif score < 0 and swing_low > 0 and (c - swing_low) / c <= 0.007:
-            rev_signs.append("👀 有苗头 · 反弹迹象: 接近前低支撑")
+            soft_reasons.append("接近前低支撑")
 
-    if rev_signs:
-        reversal_hint = rev_signs[0]
+    all_rev_reasons = strong_reasons[:3] if strong_reasons else soft_reasons[:1]
+    side_lbl = "反弹迹象" if rev_side == "BOUNCE" else "回落迹象"
+
+    if bos_triggered or len(strong_reasons) >= 2:
+        rev_severity = "HIGH"
+        reversal_hint = f"⚠️ 反转风险高 · {side_lbl}: {'；'.join(all_rev_reasons)}"
+        has_reversal_sign = True
+    elif all_rev_reasons:
+        rev_severity = "EARLY"
+        reversal_hint = f"👀 有苗头 · {side_lbl}: {'；'.join(all_rev_reasons)}"
         has_reversal_sign = True
     elif score <= -12 and rsi_now <= 30.0:
+        rev_severity = "NONE"
         reversal_hint = "暂无反弹迹象，但已超卖，不宜追空"
         has_reversal_sign = False
     elif score >= 12 and rsi_now >= 70.0:
+        rev_severity = "NONE"
         reversal_hint = "暂无回落迹象，但已超买，不宜追多"
         has_reversal_sign = False
     elif score <= -12:
+        rev_severity = "NONE"
         reversal_hint = "暂无反弹迹象，下跌延续中"
         has_reversal_sign = False
     elif score >= 12:
+        rev_severity = "NONE"
         reversal_hint = "暂无回落迹象，上涨延续中"
         has_reversal_sign = False
     else:
+        rev_severity = "NONE"
         reversal_hint = "多空拉锯震荡，等待明确方向突破"
         has_reversal_sign = False
 
@@ -595,6 +662,9 @@ def analyze_single_tf(tf_name, bars):
         "rsi_state": rsi_state,
         "reversal_hint": reversal_hint,
         "has_reversal_sign": has_reversal_sign,
+        "rev_severity": rev_severity,
+        "rev_side": rev_side,
+        "rev_reasons": all_rev_reasons,
         "inval_side": inval_side,
         "inval_price": inval_price,
         "inval_pct": inval_pct,
@@ -1666,10 +1736,107 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
     }
 
 
+def _detect_squeeze_coil(bars_15m, bars_5m, tfs):
+    """
+    4 维波动压缩蓄力箱体检测器（Minervini VCP × Bollinger Band Squeeze × Weinstein Box）：
+      1. 波动收缩：当前 ATR14 < 0.85 × 近20根均ATR
+      2. 布林带收窄：当前 20周期 BB宽度 处于近 40 根最低 30% 分位（或 <= 0.82×中位数）
+      3. 区间压缩：近 8 根 K 线高低点箱体宽度 <= max(1.5%, 1.8×ATR%) 且 <= 2.5%
+      4. 均线黏合：EMA9 / EMA20 / (EMA50) 极差 <= max(0.8%, 0.75×ATR%)
+    """
+    bars = bars_15m if (bars_15m and len(bars_15m) >= 24) else (bars_5m if (bars_5m and len(bars_5m) >= 24) else [])
+    if len(bars) < 24:
+        return {"score": 0, "total": 4, "ready": False, "matched": []}
+
+    closes = [b["c"] for b in bars]
+    highs = [b["h"] for b in bars]
+    lows = [b["l"] for b in bars]
+    n = len(bars)
+    c = closes[-1]
+    if c <= 0:
+        return {"score": 0, "total": 4, "ready": False, "matched": []}
+
+    atr_arr = _rma_atr(bars, 14)
+    atr_now = atr_arr[-1] or (c * 0.005)
+    atr_pct = atr_now / c
+
+    matched = []
+
+    # 1. 波动收缩 (ATR Contraction)
+    atr_win = [a for a in atr_arr[-20:] if a is not None and a > 0]
+    if atr_win:
+        atr_avg = sum(atr_win) / len(atr_win)
+        if atr_now <= atr_avg * 0.85:
+            matched.append("波动收缩")
+
+    # 2. 布林带收窄 (Bollinger Band Width Squeeze)
+    sma20 = _sma(closes, 20)
+    bbw_list = []
+    for idx in range(max(19, n - 40), n):
+        m = sma20[idx]
+        if not m or m <= 0:
+            continue
+        sl = closes[idx - 19 : idx + 1]
+        var = sum((x - m) ** 2 for x in sl) / 20.0
+        sd = math.sqrt(max(0.0, var))
+        bbw_list.append((4.0 * sd) / m)
+    if len(bbw_list) >= 10:
+        cur_bbw = bbw_list[-1]
+        sorted_bbw = sorted(bbw_list)
+        p30 = sorted_bbw[max(0, int(len(sorted_bbw) * 0.30) - 1)]
+        med = sorted_bbw[len(sorted_bbw) // 2]
+        if cur_bbw <= p30 or cur_bbw <= med * 0.82:
+            matched.append("布林带收窄")
+
+    # 3. 区间压缩 (Tight Consolidation Box over last 8 bars)
+    box_bars = bars[-8:]
+    box_hi = max(b["h"] for b in box_bars)
+    box_lo = min(b["l"] for b in box_bars)
+    box_width = (box_hi - box_lo) / c
+    if 0.001 <= box_width <= min(0.025, max(0.015, 1.8 * atr_pct)):
+        matched.append("区间压缩")
+
+    # 4. 均线黏合 (EMA Convergence)
+    e9 = _ema(closes, 9)[-1] or c
+    e20 = _ema(closes, 20)[-1] or c
+    ma_vals = [e9, e20]
+    if n >= 50:
+        e50 = _ema(closes, 50)[-1]
+        if e50:
+            ma_vals.append(e50)
+    ma_spread = (max(ma_vals) - min(ma_vals)) / c
+    if ma_spread <= max(0.008, 0.75 * atr_pct):
+        matched.append("均线黏合")
+
+    # Directional bias from 4h / 1h higher-TF momentum
+    s4 = (tfs.get("4h") or {}).get("score", 0)
+    s1 = (tfs.get("1h") or {}).get("score", 0)
+    bias_score = s4 * 0.55 + s1 * 0.45
+    if bias_score >= 12:
+        bias_dir, bias_zh = "UP", "偏向上方"
+    elif bias_score <= -12:
+        bias_dir, bias_zh = "DOWN", "偏向下方"
+    else:
+        bias_dir, bias_zh = "NEUTRAL", "方向待定"
+
+    score = len(matched)
+    return {
+        "score": score,
+        "total": 4,
+        "ready": score >= 3,
+        "matched": matched,
+        "box_low": round(box_lo, 2),
+        "box_high": round(box_hi, 2),
+        "box_width_pct": round(box_width * 100.0, 1),
+        "bias_dir": bias_dir,
+        "bias_zh": bias_zh,
+    }
+
+
 def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
     """
     一次性并发拉取 4 个周期源 + 实时报价（含 Moomoo LV3 盘前/盘后/24h夜盘）并合成 7 个周期 (5m/15m/30m/1h/4h/1D/1W)，
-    融合「7周期阶段/波幅/RSI背离/失效位 + 5大冠军策略 + 口径C+交易计划 + 真实历史先到概率 + 盘口量能」。
+    融合「7周期阶段/波幅/RSI背离/失效位 + 5大冠军策略 + 4维蓄力箱体 + 口径C+交易计划 + 真实历史先到概率 + 盘口量能」。
     """
     sym = str(symbol or "").strip().upper()
     has_live_q = market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes")
@@ -1700,6 +1867,7 @@ def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
     meta_5m = r_5m.get("meta") or {}
     company_name = (
         (daily_bias or {}).get("name")
+        or (live_q or {}).get("name")
         or meta_1d.get("shortName")
         or meta_1d.get("longName")
         or meta_5m.get("shortName")
@@ -1845,6 +2013,7 @@ def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
             orderbook_lv3 = None
 
     volume_profile = _compute_volume_profile(bars_5m, bars_1d, orderbook_lv3=orderbook_lv3)
+    squeeze = _detect_squeeze_coil(bars_15m, bars_5m, tfs)
     conflict_zh = _build_conflict_synthesis(price, tfs, stops)
     trade_plan = _build_mtf_trade_plan(
         price, tfs, bars_1h, bars_1d, stops, volume_profile, equity=equity, risk_pct=risk_pct
@@ -1880,6 +2049,7 @@ def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
         "verdict_zh": verdict_zh,
         "conflict_zh": conflict_zh,
         "volume_profile": volume_profile,
+        "squeeze": squeeze,
         "trade_plan": trade_plan,
         "tfs": tfs,
         "stops": stops,
@@ -1916,7 +2086,7 @@ def scan_mtf_batch(symbols, picks_map=None, max_workers=6):
 def format_mtf_telegram(res, pos=None):
     """
     把 7 周期深度结构诊断（阶段/波幅/EMA乖离/RSI背离/吞没/独立失效位）+ 大小周期冲突拆解
-    + 同时段量能与10档盘口 + 4项硬检核口径C+交易计划（含阻力路障与真实历史先到概率）
+    + 同时段量能与10档盘口 + 4维蓄力箱体 + 4项硬检核口径C+交易计划（含阻力路障与真实历史先到概率）
     + 黄金雷达/5大冠军策略/持仓防轧空监控 融合成手机一眼看懂的 Telegram HTML 报告。
     """
     if not res or res.get("error"):
@@ -1929,6 +2099,7 @@ def format_mtf_telegram(res, pos=None):
     ch = res.get("champion") or {}
     av = ch.get("avwap") or {}
     vp = res.get("volume_profile") or {}
+    sq = res.get("squeeze") or {}
     tp = res.get("trade_plan") or {}
     s_rev = res["reversals"]["for_short"]
     l_rev = res["reversals"]["for_long"]
@@ -1990,6 +2161,11 @@ def format_mtf_telegram(res, pos=None):
         vol_lines.append(f"• 最新 5m 成交量 = 同时段平均的 <code>{vp.get('tod_5m_rvol', 1.0):.1f}</code> 倍（{vp.get('tod_5m_lbl', '正常')}）")
         if vp.get("ob_summary"):
             vol_lines.append(f"• {vp['ob_summary']}\n  <i>挂单可随时撤，盘口仅作辅助参考</i>")
+    if sq.get("ready"):
+        vol_lines.append(
+            f"• 🧰 蓄力压缩: <b>{sq['score']}/{sq['total']}（{sq['bias_zh']}）</b>"
+            f" · 箱体 <code>${sq['box_low']:.2f}–${sq['box_high']:.2f}</code>（宽 {sq['box_width_pct']}%）"
+        )
     if av:
         vol_lines.append(f"• ⚓ AVWAP 高/低/昨收: <code>${av.get('swing_high','-')}</code> / <code>${av.get('swing_low','-')}</code> / <code>${av.get('prev_close','-')}</code>")
     if ch:
@@ -2042,6 +2218,85 @@ def format_mtf_telegram(res, pos=None):
         + "\n".join(plan_lines)
         + f"\n\n<i>失效位 = 最近摆动高/低点外加 0.2×ATR：收盘越过说明原方向判断已错。仅供参考，不构成投资建议。</i>"
     )
+
+
+def _alert_session_bracket(res):
+    sc = str(res.get("session_code") or "RTH").upper()
+    return {"OVERNIGHT": "夜盘", "PRE": "盘前", "POST": "盘后", "RTH": "盘中"}.get(sc, "盘中")
+
+
+def _alert_vol_ob_footer(res):
+    vp = res.get("volume_profile") or {}
+    lines = []
+    sc = str(res.get("session_code") or "RTH").upper()
+    if sc in ("OVERNIGHT", "PRE", "POST"):
+        s_zh = _alert_session_bracket(res)
+        lines.append(f"⚠️ {s_zh}成交量小，假信号较多")
+    if vp:
+        lines.append(f"• 量比 <code>{vp.get('daily_rvol', 1.0):.2f}</code>（{vp.get('daily_rvol_lbl', '正常')}；今日成交 {vp.get('today_vol_str', '-')}）")
+        lines.append(f"• 最新 5m 成交量 = 同时段平均的 <code>{vp.get('tod_5m_rvol', 1.0):.1f}</code> 倍（{vp.get('tod_5m_lbl', '正常')}）")
+        if vp.get("ob_summary"):
+            lines.append(f"• {vp['ob_summary']}")
+    now_myt = datetime.datetime.now(tz=MYT).strftime("%m-%d %H:%M")
+    now_et = datetime.datetime.now(tz=ET).strftime("%H:%M")
+    lines.append(f"🕒 {now_myt} MYT（美东 {now_et}）")
+    return "\n".join(lines)
+
+
+def format_tf_reversal_alert(res, tf_key):
+    """Proactive alert: ↗️ / ↘️ <SYM> <TF> 下跌中出现反弹迹象 / 上涨中出现回落迹象."""
+    sym = res["symbol"]
+    px = res["price"]
+    tfs = res["tfs"]
+    t = tfs.get(tf_key) or {}
+    sess_zh = _alert_session_bracket(res)
+    is_bounce = t.get("rev_side") == "BOUNCE"
+    icon = "↗️" if is_bounce else "↘️"
+    title_act = "下跌中出现反弹迹象" if is_bounce else "上涨中出现回落迹象"
+    reasons_s = "；".join(t.get("rev_reasons") or [])
+    inv_p = t.get("inval_price")
+    inv_pct = t.get("inval_pct", 0.0)
+    inv_lbl = "做空失效位" if is_bounce else "做多失效位"
+
+    # Big-TF context note
+    s4 = (tfs.get("4h") or {}).get("score", 0)
+    s1d = (tfs.get("1D") or {}).get("score", 0)
+    if is_bounce:
+        ctx_note = "大周期也在跌，可能只是技术性反弹" if (s4 <= -12 or s1d <= -12) else "大周期偏多，小周期止跌可顺大势关注"
+    else:
+        ctx_note = "大周期也在涨，可能只是技术性回调" if (s4 >= 12 or s1d >= 12) else "大周期偏空，小心反弹结束继续下探"
+
+    lines = [
+        f"{icon} <b>{sym} {tf_key} {title_act}【{sess_zh}】</b>",
+        f"现价 <code>${px:.2f}</code> · {t.get('now_zh', t.get('dir_zh', ''))}",
+        f"• 迹象：{reasons_s}",
+    ]
+    if inv_p:
+        lines.append(f"• {inv_lbl} <code>${inv_p:.2f}</code> ({inv_pct:+.1f}%)")
+    lines.append(f"• {ctx_note}")
+    lines.append(f"发送 <code>/trend {sym}</code> 看全部周期")
+    lines.append(_alert_vol_ob_footer(res))
+    return "\n".join(lines)
+
+
+def format_squeeze_coil_alert(res):
+    """Proactive alert: 🧰 <SYM> 正在蓄力 4/4（偏向下方/上方）— Box Breakout/Breakdown Watch."""
+    sym = res["symbol"]
+    sq = res.get("squeeze") or {}
+    sess_zh = _alert_session_bracket(res)
+    matched_s = "、".join(sq.get("matched") or [])
+    lo = sq.get("box_low", res["price"])
+    hi = sq.get("box_high", res["price"])
+    w = sq.get("box_width_pct", 0.0)
+    lines = [
+        f"🧰 <b>{sym} 正在蓄力 {sq.get('score', 0)}/{sq.get('total', 4)}（{sq.get('bias_zh', '方向待定')}）【{sess_zh}】</b>",
+        f"• 符合：{matched_s}",
+        f"• 箱体区间 <code>${lo:.2f} – ${hi:.2f}</code>（宽度 {w:.1f}%）",
+        f"• 向上突破 <code>${hi:.2f}</code> 看涨；向下跌破 <code>${lo:.2f}</code> 看跌",
+        f"👉 现在不追，等放量突破箱体再顺方向跟。发 <code>/trend {sym}</code> 看结构",
+        _alert_vol_ob_footer(res),
+    ]
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
