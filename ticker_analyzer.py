@@ -833,6 +833,10 @@ def analyze_ticker_full(symbol, timeframe="1D", bias="auto", risk_gate="YELLOW")
             "key_buy_low": tf_active.get("key_buy_low"),
             "key_sell_low": tf_active.get("key_sell_low"),
         },
+        "macd_kd": (
+            skill_engines.compute_macd_kd_rebound(bars_1d)
+            if (skill_engines and hasattr(skill_engines, "compute_macd_kd_rebound")) else None
+        ),
         "timeframes": tf_cards,
         "sr_zones": {
             "sup_30m": round(sw_low_30, 2),

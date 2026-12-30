@@ -969,7 +969,7 @@
         const deepHtml = dr.cio_score ? `
           <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-2.5 space-y-1.5 text-xs">
             <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-[var(--border)]">
-              <span class="font-bold text-[var(--foreground)]">🔬 全 15-Skill 真实证据链 · ${dr.cio_rating || ''}</span>
+              <span class="font-bold text-[var(--foreground)]">🔬 全 16-Skill 真实证据链 · ${dr.cio_rating || ''}</span>
               <div class="flex items-center gap-1.5 font-mono">
                 <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--primary)] font-bold">CIO ${dr.cio_score}</span>
                 <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">Alpha P${dr.alpha_pctile ?? 50} (${dr.alpha_tier || 'B'})</span>
@@ -982,6 +982,7 @@
               <div><strong class="text-[var(--foreground)]">四维结构：</strong>${s4.wyckoff || p.stage} (20D RS ${s4.rs_20d != null ? (s4.rs_20d >= 0 ? '+' : '') + s4.rs_20d + '%' : '-'})</div>
               <div><strong class="text-[var(--foreground)]">筹码/形态：</strong>60D AVWAP $${s4.avwap_60 || '-'} · OBV${s4.obv_bullish ? '强势' : '偏弱'}${s4.bb_squeeze ? ' · BB挤压' : ''}${s4.vcp_tight ? ' · VCP收缩' : ''}</div>
               <div><strong class="text-[var(--foreground)]">估值/DCF：</strong>${vm.tag || '-'} (${vm.summary || '-'})</div>
+              <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">MACD+KD 抄底/波段：</strong>${(dr.macd_kd || {}).summary || '计算中'}</div>
               <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">财报信用/机构：</strong>${(dr.earnings_holders || {}).say_do_label || '-'} · ${(dr.earnings_holders || {}).inst_pct != null ? '机构持股 ' + dr.earnings_holders.inst_pct + '% (' + (dr.earnings_holders.inst_count || '-') + '家)' : '机构持股待补'} · ${(dr.earnings_holders || {}).insider_summary || ''}</div>
               <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">期权GEX：</strong>${dr.gamma_note || '暂无活跃期权链'}</div>
               <div class="sm:col-span-2"><strong class="text-[var(--foreground)]">SEC事件雷达：</strong>${ev.summary || '常规监控'}</div>
@@ -5388,12 +5389,14 @@
       ["ML3 50MA/EMA20回踩承接 (5%+波段)", "ML3 50MA/EMA20 Pullback Support (5%+ Swing)"],
       ["L2 放量收复EMA20反转 (5%+波段)", "L2 Volume Reclaim EMA20 Reversal (5%+ Swing)"],
       ["MS3 反抽50MA/EMA20遇阻空 (5%+大波段)", "MS3 50MA/EMA20 Rally Rejection Short (5%+ Swing)"],
+      ["MK1 MACD+KD 关键K取箱抄底 (5%+波段)", "MK1 MACD+KD Key-K Box Rebound (5%+ Swing)"],
       ["MS4 空头趋势超买反抽空 (5%+波段)", "MS4 Downtrend Overbought Rally Short (5%+ Swing)"],
       ["Stage 2 主升", "Stage 2 Uptrend"],
       ["Stage 4 下跌", "Stage 4 Downtrend"],
       ["Stage 1 筑底", "Stage 1 Basing"],
       ["Stage 3 筑顶", "Stage 3 Topping"],
       ["⏳ 待右侧触发", "⏳ Waiting for Trigger"],
+      ["全 16-Skill 真实证据链", "16-Skill Verified Evidence"],
       ["全 15-Skill 真实证据链", "15-Skill Verified Evidence"],
       ["精选狙击", "Tactical Sniper"],
       ["1年真实因果回测：", "1Y Causal Backtest: "],
@@ -5405,6 +5408,7 @@
       ["四维结构：", "4D Structure: "],
       ["筹码/形态：", "AVWAP/Pattern: "],
       ["估值/DCF：", "Valuation/DCF: "],
+      ["MACD+KD 抄底/波段：", "MACD+KD Rebound/Swing: "],
       ["财报信用/机构：", "Earnings/Inst: "],
       ["期权GEX：", "Options GEX: "],
       ["SEC事件雷达：", "SEC Event Radar: "],

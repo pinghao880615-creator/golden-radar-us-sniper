@@ -1212,24 +1212,33 @@ def main():
         is_green_bar = (c > o)
         is_red_bar = (c < o)
 
+        mk_cur = skill_engines.compute_macd_kd_rebound(bars, ind) if skill_engines else None
+        if mk_cur:
+            obj["macd_kd"] = mk_cur
+
         # === PROVEN LONG CHAMPIONS (Buying Pullbacks / Oversold Reversals in 150MA Uptrends, NOT Chasing Tops!) ===
         # Avoid chasing stocks that are already overbought (RSI > 68) or >10% above EMA20
         dist_ema20 = (c - ema20) / ema20 * 100
-        if not has_red_tri_3 and c >= ma150 * 0.97 and rsi14 <= 66 and dist_ema20 <= 8.0:
+        if not has_red_tri_3 and rsi14 <= 66 and dist_ema20 <= 8.0:
             l_score = 0
             playbook = None
-            # Strategy A (ML4/ML2 Champion): Deep Oversold / SKSD<28 / TD>=4 Reversal above 150MA
-            if (rsi14 <= 43 or (sk is not None and sk <= 28) or ind["buy_cnt"][i] >= 4 or ind["buy_cnt"][i - 1] >= 4) and is_green_bar:
-                l_score += 42
-                playbook = "ML4 超卖恐慌反转 (5%+大波段)"
-            # Strategy B (ML3 Champion): Stage 2 Pullback into 50MA / EMA20 Support with Green Bounce
-            elif ma50 > ma150 and (l <= ma50 * 1.025 or l <= ema20 * 1.015) and c >= ma50 * 0.99 and is_green_bar:
-                l_score += 38
-                playbook = "ML3 50MA/EMA20回踩承接 (5%+波段)"
-            # Strategy C (V-Reversal Reclaim in YELLOW/GREEN): High-elasticity leader reclaiming EMA20 on volume
-            elif risk_gate in ("YELLOW", "GREEN") and bars[i - 1]["c"] <= ema20 * 1.01 and c > ema20 and is_green_bar and chg_pct >= 1.2:
-                l_score += 36
-                playbook = "L2 放量收复EMA20反转 (5%+波段)"
+            # Strategy MK1 (macd-kd-rebound-sniper): Red-bg KD<20 Oversold + Green/Blue Ball Key K Box Breakout
+            if mk_cur and mk_cur.get("action") in ("BUY_CONFIRMED", "WAIT_BOX_BREAKOUT") and c >= ma150 * 0.90:
+                l_score += 44 if mk_cur["action"] == "BUY_CONFIRMED" else 40
+                playbook = "MK1 MACD+KD 关键K取箱抄底 (5%+波段)"
+            elif c >= ma150 * 0.97:
+                # Strategy A (ML4/ML2 Champion): Deep Oversold / SKSD<28 / TD>=4 Reversal above 150MA
+                if (rsi14 <= 43 or (sk is not None and sk <= 28) or ind["buy_cnt"][i] >= 4 or ind["buy_cnt"][i - 1] >= 4) and is_green_bar:
+                    l_score += 42
+                    playbook = "ML4 超卖恐慌反转 (5%+大波段)"
+                # Strategy B (ML3 Champion): Stage 2 Pullback into 50MA / EMA20 Support with Green Bounce
+                elif ma50 > ma150 and (l <= ma50 * 1.025 or l <= ema20 * 1.015) and c >= ma50 * 0.99 and is_green_bar:
+                    l_score += 38
+                    playbook = "ML3 50MA/EMA20回踩承接 (5%+波段)"
+                # Strategy C (V-Reversal Reclaim in YELLOW/GREEN): High-elasticity leader reclaiming EMA20 on volume
+                elif risk_gate in ("YELLOW", "GREEN") and bars[i - 1]["c"] <= ema20 * 1.01 and c > ema20 and is_green_bar and chg_pct >= 1.2:
+                    l_score += 36
+                    playbook = "L2 放量收复EMA20反转 (5%+波段)"
 
             if playbook:
                 if ind["buy_signals"][i] or ind["sksd_gold"][i]:
@@ -1367,12 +1376,21 @@ def main():
                     return None
 
         # Determine Trigger, Raw SL, and Freshness Status
+        mk_cur = obj.get("macd_kd")
         if direction == "LONG":
             kbh = ind["key_buy_high"][i]
             kbl = ind["key_buy_low"][i]
             recent_high = max(b["h"] for b in bars[-3:])
             recent_low = min(b["l"] for b in bars[-3:])
-            if ind["buy_signals"][i]:
+            if playbook.startswith("MK1") and mk_cur and mk_cur.get("box_high") and mk_cur.get("box_low"):
+                if mk_cur.get("action") == "BUY_CONFIRMED":
+                    status = "CONFIRMED_NOW"
+                    trigger = c
+                else:
+                    status = "PENDING_CONFIRM"
+                    trigger = round(mk_cur["box_high"] * 1.001, 2)
+                raw_sl = mk_cur.get("atr_sl") or (mk_cur["box_low"] - atr14)
+            elif ind["buy_signals"][i]:
                 status = "CONFIRMED_NOW"
                 trigger = c
                 raw_sl = min(recent_low, ind["ema20"][i] or recent_low)
@@ -1529,6 +1547,7 @@ def main():
                 pick_obj, s4, alpha_info, ev_radar, opt_flow, val_mos, sc_info,
                 eh_info, pb_bt_stats, stock_bt_stats,
                 risk_gate, cross_market.get("regime", "ROTATION_DIVERGENCE"),
+                macd_kd=mk_cur,
             )
             if not passed:
                 return None

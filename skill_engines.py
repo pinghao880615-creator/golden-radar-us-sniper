@@ -451,6 +451,272 @@ def compute_structure_4d(bars, ind, spy_bars):
 
 
 # ============================================================================
+# 3B. MACD + KD Rebound & Swing Sniper (macd-kd-rebound-sniper)
+#     Exact 5-Step SOP: MACD Zero-Axis Background + KD<20 Oversold Armed
+#     + Green/Blue Ball Key K Box Locking + 1.0*ATR(14) Dynamic SL + Green Exit
+# ============================================================================
+def _ema_series_local(vals, n):
+    out = [None] * len(vals)
+    k = 2.0 / (n + 1.0)
+    prev = None
+    for i, v in enumerate(vals):
+        if v is None:
+            continue
+        prev = v if prev is None else (v * k + prev * (1.0 - k))
+        out[i] = prev
+    return out
+
+
+def _sma_series_local(vals, n):
+    out = [None] * len(vals)
+    s = 0.0
+    valid = 0
+    for i, v in enumerate(vals):
+        if v is not None:
+            s += v
+            valid += 1
+        if i >= n:
+            old = vals[i - n]
+            if old is not None:
+                s -= old
+                valid -= 1
+        if i >= n - 1 and valid == n:
+            out[i] = s / n
+    return out
+
+
+def _atr14_local(bars, n=14):
+    trs = []
+    for i, b in enumerate(bars):
+        if i == 0:
+            trs.append(b["h"] - b["l"])
+        else:
+            pc = bars[i - 1]["c"]
+            trs.append(max(b["h"] - b["l"], abs(b["h"] - pc), abs(b["l"] - pc)))
+    return _sma_series_local(trs, n)
+
+
+def compute_macd_kd_rebound_series(bars, kd_len=14, smooth_k=3, smooth_d=3):
+    """
+    Causal bar-by-bar state machine for macd-kd-rebound-sniper:
+      - Step 1: MACD(12,26,9) fast line < 0 (RED) vs >= 0 (GREEN)
+      - Step 2: KD(14,3,3) oversold (< 20) armed during RED background
+      - Step 3: Green Ball (hist cross > 0) or Blue Ball (K cross > 50) -> Key K Box [low, high]
+                Confirm on close > box_high; Fail on close < box_low
+      - Step 4: Dynamic SL = box_low - 1.0 * ATR(14)
+      - Step 5: In GREEN bg -> Orange Arrow (KD high >=75 death cross) reduce half on close < box_low;
+                Orange/Red Ball (K < 50 or hist < 0) full exit on close < box_low
+    """
+    n = len(bars)
+    if n < 30:
+        return None
+    highs = [b["h"] for b in bars]
+    lows = [b["l"] for b in bars]
+    closes = [b["c"] for b in bars]
+
+    ema12 = _ema_series_local(closes, 12)
+    ema26 = _ema_series_local(closes, 26)
+    macd_line = [(ema12[i] - ema26[i]) if (ema12[i] is not None and ema26[i] is not None) else None for i in range(n)]
+    sig_line = _ema_series_local(macd_line, 9)
+    hist = [(macd_line[i] - sig_line[i]) if (macd_line[i] is not None and sig_line[i] is not None) else None for i in range(n)]
+
+    raw_k = [None] * n
+    for i in range(kd_len - 1, n):
+        hh = max(highs[i - kd_len + 1 : i + 1])
+        ll = min(lows[i - kd_len + 1 : i + 1])
+        raw_k[i] = 0.0 if hh == ll else 100.0 * (closes[i] - ll) / (hh - ll)
+    k_arr = _sma_series_local(raw_k, smooth_k)
+    d_arr = _sma_series_local(k_arr, smooth_d)
+    atr_arr = _atr14_local(bars, 14)
+
+    states = [None] * n
+    oversold_armed = False
+    buy_box_active = False
+    buy_box_high = None
+    buy_box_low = None
+    buy_ball_label = ""
+    reduce_box_active = False
+    reduce_box_high = None
+    reduce_box_low = None
+    exit_box_active = False
+    exit_box_high = None
+    exit_box_low = None
+    exit_ball_label = ""
+
+    for i in range(1, n):
+        m = macd_line[i]
+        h_cur = hist[i]
+        h_prev = hist[i - 1]
+        k_cur = k_arr[i]
+        k_prev = k_arr[i - 1]
+        d_cur = d_arr[i]
+        d_prev = d_arr[i - 1]
+        atr = atr_arr[i] or (closes[i] * 0.03)
+        if m is None or h_cur is None or h_prev is None or k_cur is None or k_prev is None or d_cur is None or d_prev is None:
+            continue
+
+        bg = "GREEN" if m >= 0 else "RED"
+        green_ball = (h_prev <= 0.0 and h_cur > 0.0)
+        blue_ball = (k_prev <= 50.0 and k_cur > 50.0)
+        orange_arrow = (k_prev >= 75.0 and k_prev >= d_prev and k_cur < d_cur)
+        orange_ball = (k_prev >= 50.0 and k_cur < 50.0)
+        red_ball = (h_prev >= 0.0 and h_cur < 0.0)
+
+        event = "NONE"
+        if bg == "RED":
+            # Reset green-bg exit boxes
+            reduce_box_active = False
+            exit_box_active = False
+            if k_cur < 20.0:
+                oversold_armed = True
+
+            # Check existing buy box first (causal bar resolution)
+            if buy_box_active:
+                if closes[i] > buy_box_high:
+                    event = "BUY_CONFIRMED"
+                    buy_box_active = False
+                elif closes[i] < buy_box_low:
+                    event = "BUY_FAILED"
+                    buy_box_active = False
+
+            # New green/blue ball locks a fresh Key K box when oversold armed
+            if oversold_armed and (green_ball or blue_ball):
+                buy_box_high = highs[i]
+                buy_box_low = lows[i]
+                buy_box_active = True
+                buy_ball_label = "绿球(MACD柱穿零)+蓝球(K穿50)" if (green_ball and blue_ball) else ("绿球(MACD柱穿零)" if green_ball else "蓝球(K穿50)")
+                if event == "NONE":
+                    event = "BUY_BOX_LOCKED"
+        else:
+            # GREEN background: transition to swing-hold & exit monitor
+            if buy_box_active:
+                if closes[i] > buy_box_high:
+                    event = "BUY_CONFIRMED"
+                buy_box_active = False
+            oversold_armed = False
+
+            if reduce_box_active:
+                if closes[i] < reduce_box_low:
+                    event = "REDUCE_HALF"
+                    reduce_box_active = False
+                elif closes[i] > reduce_box_high:
+                    event = "STOP_RISE_FAILED"
+                    reduce_box_active = False
+
+            if exit_box_active:
+                if closes[i] < exit_box_low:
+                    event = "EXIT_ALL"
+                    exit_box_active = False
+                elif closes[i] > exit_box_high:
+                    exit_box_active = False
+
+            if orange_arrow:
+                reduce_box_high = highs[i]
+                reduce_box_low = lows[i]
+                reduce_box_active = True
+                if event == "NONE":
+                    event = "REDUCE_BOX_LOCKED"
+            if orange_ball or red_ball:
+                exit_box_high = highs[i]
+                exit_box_low = lows[i]
+                exit_box_active = True
+                exit_ball_label = "橘球(K破50)+红球(柱破零)" if (orange_ball and red_ball) else ("橘球(K破50)" if orange_ball else "红球(MACD柱破零)")
+                if event == "NONE":
+                    event = "EXIT_BOX_LOCKED"
+
+        # Active reference box for display/SL
+        ref_hi = buy_box_high if (buy_box_active or event in ("BUY_CONFIRMED", "BUY_FAILED")) else (
+            exit_box_high if exit_box_active else (reduce_box_high if reduce_box_active else highs[i])
+        )
+        ref_lo = buy_box_low if (buy_box_active or event in ("BUY_CONFIRMED", "BUY_FAILED")) else (
+            exit_box_low if exit_box_active else (reduce_box_low if reduce_box_active else lows[i])
+        )
+        atr_sl = round(ref_lo - 1.0 * atr, 2) if ref_lo is not None else None
+        atr_pct = round((atr / max(closes[i], 1e-6)) * 100.0, 2)
+
+        states[i] = {
+            "bg": bg,
+            "macd": round(m, 3),
+            "hist": round(h_cur, 3),
+            "k": round(k_cur, 1),
+            "d": round(d_cur, 1),
+            "oversold_armed": oversold_armed,
+            "buy_box_active": buy_box_active,
+            "buy_box_high": round(buy_box_high, 2) if buy_box_high is not None else None,
+            "buy_box_low": round(buy_box_low, 2) if buy_box_low is not None else None,
+            "buy_ball": buy_ball_label,
+            "reduce_box_active": reduce_box_active,
+            "exit_box_active": exit_box_active,
+            "exit_box_low": round(exit_box_low, 2) if exit_box_low is not None else (round(reduce_box_low, 2) if reduce_box_low is not None else None),
+            "exit_ball": exit_ball_label,
+            "event": event,
+            "box_high": round(ref_hi, 2) if ref_hi is not None else None,
+            "box_low": round(ref_lo, 2) if ref_lo is not None else None,
+            "atr14": round(atr, 2),
+            "atr_pct": atr_pct,
+            "atr_sl": atr_sl,
+            "high_vol_warn": atr_pct > 5.0,
+        }
+    return states
+
+
+def compute_macd_kd_rebound(bars, ind=None):
+    """Return latest bar macd-kd-rebound-sniper diagnosis + concise Chinese action label."""
+    series = compute_macd_kd_rebound_series(bars)
+    if not series:
+        return None
+    cur = series[-1]
+    if not cur:
+        return None
+    # Check if buy/exit event happened in last 2 bars for freshness
+    recent_events = [s["event"] for s in series[-3:] if s and s["event"] != "NONE"]
+    ev = cur["event"] if cur["event"] != "NONE" else (recent_events[-1] if recent_events else "NONE")
+
+    bg_zh = "绿底多头区(MACD≥0)" if cur["bg"] == "GREEN" else "红底空头区(MACD<0)"
+    if ev == "BUY_CONFIRMED":
+        action = "BUY_CONFIRMED"
+        action_zh = f"⚡ 超跌{cur['buy_ball']}已收破箱顶(${cur['box_high']})，反弹出击确认"
+    elif cur["buy_box_active"] or ev == "BUY_BOX_LOCKED":
+        action = "WAIT_BOX_BREAKOUT"
+        action_zh = f"⏳ 红底KD<20超跌触发{cur['buy_ball']}，等收盘突破箱顶 ${cur['buy_box_high']}（跌破箱底 ${cur['buy_box_low']} 作废）"
+    elif ev == "EXIT_ALL":
+        action = "EXIT_ALL"
+        action_zh = f"🚨 绿底触发{cur['exit_ball'] or '转弱球'}并收破箱底，波段清仓警讯"
+    elif ev == "REDUCE_HALF":
+        action = "REDUCE_HALF"
+        action_zh = f"⚠️ 绿底高档KD死叉收破箱底，建议先减码一半锁盈"
+    elif cur["exit_box_active"]:
+        action = "EXIT_WATCH"
+        action_zh = f"⚠️ 绿底出现{cur['exit_ball']}取箱警戒，跌破箱底 ${cur['exit_box_low']} 全数出清"
+    elif cur["reduce_box_active"]:
+        action = "REDUCE_WATCH"
+        action_zh = f"⚠️ 绿底高档KD死叉取箱，跌破箱底 ${cur['exit_box_low']} 减半（破顶续抱）"
+    elif ev == "BUY_FAILED":
+        action = "BUY_FAILED"
+        action_zh = "🛡️ 红底反弹未破箱顶先破箱底，抄底信号自清洗作废"
+    elif cur["bg"] == "GREEN":
+        action = "HOLD_GREEN"
+        action_zh = f"🟢 绿底波段续抱区（K={cur['k']} / D={cur['d']}），暂无高档破箱卖讯"
+    elif cur["oversold_armed"]:
+        action = "ARMED_OVERSOLD"
+        action_zh = f"👀 红底已破KD<20超跌武装（现K={cur['k']}），静待绿球/蓝球取箱"
+    else:
+        action = "WAIT_OVERSOLD"
+        action_zh = f"⏸️ 红底空头未达KD<20深度超跌（K={cur['k']}），不接飞刀"
+
+    summary = (
+        f"{bg_zh} · K={cur['k']}/D={cur['d']} · {action_zh}"
+        + (f" · 1×ATR止损 ${cur['atr_sl']} (ATR {cur['atr_pct']}%)" if cur["atr_sl"] else "")
+    )
+    return {
+        **cur,
+        "action": action,
+        "action_zh": action_zh,
+        "summary": summary,
+    }
+
+
+# ============================================================================
 # 4. Cross-Sectional PIT Alpha Scorer (alpha-zoo-backtester)
 # ============================================================================
 def compute_pit_alpha_scores(daily_data, qqq_bars):
@@ -930,6 +1196,7 @@ def run_empirical_playbook_backtest(daily_data, slow_turtles, rsi_fn, build_plan
             continue
         closes = [b["c"] for b in bars]
         rsi_arr = rsi_fn(closes, 14)
+        mk_series = compute_macd_kd_rebound_series(bars)
 
         start_idx = max(52, len(bars) - 220)
         end_idx = len(bars) - 12
@@ -948,6 +1215,7 @@ def run_empirical_playbook_backtest(daily_data, slow_turtles, rsi_fn, build_plan
             atr14 = ind["atr14"][i]
             rsi14 = rsi_arr[i] if (rsi_arr and rsi_arr[i] is not None) else 50.0
             sk = ind["sk"][i]
+            mk_i = mk_series[i] if (mk_series and i < len(mk_series)) else None
             if not (ema20 and ma50 and ma150 and atr14):
                 continue
             atr_pct = (atr14 / c) * 100.0
@@ -962,13 +1230,16 @@ def run_empirical_playbook_backtest(daily_data, slow_turtles, rsi_fn, build_plan
 
             candidates = []
             # Exact LONG playbook definitions (matching scanner.py)
-            if i > last_exit_idx["LONG"] and not has_red_tri_3 and c >= ma150 * 0.97 and rsi14 <= 66 and dist_ema20 <= 8.0:
-                if (rsi14 <= 43 or (sk is not None and sk <= 28) or ind["buy_cnt"][i] >= 4 or ind["buy_cnt"][i - 1] >= 4) and is_green:
-                    candidates.append(("LONG", "ML4 超卖恐慌反转 (5%+大波段)"))
-                elif ma50 > ma150 and (l <= ma50 * 1.025 or l <= ema20 * 1.015) and c >= ma50 * 0.99 and is_green:
-                    candidates.append(("LONG", "ML3 50MA/EMA20回踩承接 (5%+波段)"))
-                elif bars[i - 1]["c"] <= ema20 * 1.01 and c > ema20 and is_green and chg_pct >= 1.2:
-                    candidates.append(("LONG", "L2 放量收复EMA20反转 (5%+波段)"))
+            if i > last_exit_idx["LONG"] and not has_red_tri_3 and rsi14 <= 66 and dist_ema20 <= 8.0:
+                if mk_i and mk_i["event"] in ("BUY_BOX_LOCKED", "BUY_CONFIRMED") and c >= ma150 * 0.90:
+                    candidates.append(("LONG", "MK1 MACD+KD 关键K取箱抄底 (5%+波段)"))
+                elif c >= ma150 * 0.97:
+                    if (rsi14 <= 43 or (sk is not None and sk <= 28) or ind["buy_cnt"][i] >= 4 or ind["buy_cnt"][i - 1] >= 4) and is_green:
+                        candidates.append(("LONG", "ML4 超卖恐慌反转 (5%+大波段)"))
+                    elif ma50 > ma150 and (l <= ma50 * 1.025 or l <= ema20 * 1.015) and c >= ma50 * 0.99 and is_green:
+                        candidates.append(("LONG", "ML3 50MA/EMA20回踩承接 (5%+波段)"))
+                    elif bars[i - 1]["c"] <= ema20 * 1.01 and c > ema20 and is_green and chg_pct >= 1.2:
+                        candidates.append(("LONG", "L2 放量收复EMA20反转 (5%+波段)"))
 
             # Exact SHORT playbook definitions (matching scanner.py)
             if i > last_exit_idx["SHORT"] and not has_blue_tri_3 and c <= ma150 * 1.02 and ma50 <= ma150 * 1.01 and rsi14 >= 34 and chg_pct <= 2.0:
@@ -981,10 +1252,14 @@ def run_empirical_playbook_backtest(daily_data, slow_turtles, rsi_fn, build_plan
                 recent_high = max(b["h"] for b in bars[max(0, i - 2): i + 1])
                 recent_low = min(b["l"] for b in bars[max(0, i - 2): i + 1])
                 if direction == "LONG":
-                    kbh = ind["key_buy_high"][i]
-                    kbl = ind["key_buy_low"][i]
-                    trigger = kbh if (kbh and kbh > c * 0.995) else round(recent_high * 1.002, 2)
-                    raw_sl = kbl if (kbl and kbl < trigger) else recent_low
+                    if pb.startswith("MK1") and mk_i and mk_i.get("box_high") and mk_i.get("box_low"):
+                        trigger = c if mk_i["event"] == "BUY_CONFIRMED" else round(mk_i["box_high"] * 1.001, 2)
+                        raw_sl = mk_i.get("atr_sl") or (mk_i["box_low"] - atr14)
+                    else:
+                        kbh = ind["key_buy_high"][i]
+                        kbl = ind["key_buy_low"][i]
+                        trigger = kbh if (kbh and kbh > c * 0.995) else round(recent_high * 1.002, 2)
+                        raw_sl = kbl if (kbl and kbl < trigger) else recent_low
                 else:
                     ksl = ind["key_sell_low"][i]
                     ksh = ind["key_sell_high"][i]
@@ -1242,7 +1517,7 @@ def optimize_daily_basket(elite_picks, daily_data, risk_gate):
 # ============================================================================
 def cio_evaluate_pick(
     pick, struct_4d, alpha_info, event_radar, opt_flow, val_mos, supply_chain,
-    earnings_holders, pb_bt_stats, stock_bt_stats, risk_gate, regime
+    earnings_holders, pb_bt_stats, stock_bt_stats, risk_gate, regime, macd_kd=None
 ):
     """
     Execute CIO 5-Level Risk-First Veto & Multi-Skill Evidence Synthesis.
@@ -1323,6 +1598,32 @@ def cio_evaluate_pick(
             if struct_4d.get("rs_20d", 0) < -1.5:
                 bonus += 4.0
                 evidence_points.append(f"20D显著跑输标普 {struct_4d['rs_20d']:+.1f}%")
+
+    # MACD + KD Rebound & Swing Sniper Cross-Verification (macd-kd-rebound-sniper)
+    if macd_kd:
+        mk_act = macd_kd.get("action")
+        if direction == "LONG":
+            if mk_act == "BUY_CONFIRMED":
+                bonus += 5.0
+                evidence_points.append(f"MACD+KD抄底确认: {macd_kd['action_zh']}")
+            elif mk_act == "WAIT_BOX_BREAKOUT":
+                bonus += 3.5
+                evidence_points.append(f"MACD+KD取箱就绪: 箱顶${macd_kd.get('buy_box_high')} / 1×ATR止损${macd_kd.get('atr_sl')}")
+            elif mk_act == "HOLD_GREEN":
+                bonus += 2.5
+            elif mk_act in ("EXIT_ALL", "REDUCE_HALF"):
+                warnings.append(f"P2 MACD+KD 波段警讯: {macd_kd['action_zh']}（警惕高档衰竭）")
+                bonus -= 5.0
+            elif mk_act == "BUY_FAILED":
+                warnings.append("P2 MACD+KD 抄底提示: 近期关键K破箱底失败，须严格等右侧站稳")
+                bonus -= 3.0
+        else:
+            if mk_act in ("EXIT_ALL", "REDUCE_HALF", "BUY_FAILED"):
+                bonus += 4.0
+                evidence_points.append(f"MACD+KD空头共振: {macd_kd['action_zh']}")
+            elif mk_act == "BUY_CONFIRMED":
+                warnings.append(f"P2 MACD+KD 逼空提醒: {macd_kd['action_zh']}，防超跌急反弹")
+                bonus -= 4.5
 
     # Earnings Say-Do credibility & institutional ownership alignment
     if earnings_holders and earnings_holders.get("total_q", 0) >= 3:
@@ -1412,11 +1713,12 @@ def cio_evaluate_pick(
         "cio_rating": rating,
         "veto_status": "PASS (通过P0-P4全门控)" if not warnings else f"PASS_WITH_CAUTION ({len(warnings)}项提示)",
         "warnings": warnings,
-        "evidence_points": evidence_points[:6],
+        "evidence_points": evidence_points[:7],
         "alpha_pctile": alpha_pct,
         "alpha_tier": alpha_tier,
         "supply_chain": supply_chain,
         "structure_4d": struct_4d,
+        "macd_kd": macd_kd,
         "options_flow": opt_flow,
         "gamma_note": gamma_note,
         "valuation": val_mos,
@@ -1483,7 +1785,7 @@ def select_daily_elite_2_to_5(final_longs, final_shorts, risk_gate):
 
 
 def build_daily_briefing_markdown(output):
-    """Generate institutional Markdown CIO Daily Top 2-5 Briefing with 100% REAL backtest stats & full 15-skill evidence."""
+    """Generate institutional Markdown CIO Daily Top 2-5 Briefing with 100% REAL backtest stats & full 16-skill evidence."""
     m = output["market"]
     cm = output.get("cross_market", {})
     elite = output.get("elite_picks", [])
@@ -1491,10 +1793,10 @@ def build_daily_briefing_markdown(output):
     pb_bt = output.get("playbook_backtest", {})
 
     lines = [
-        f"# 🏆 黄金雷达 × 15-Skill CIO 每日精选研报（{output['market_date']} · 零编造全实测版）",
+        f"# 🏆 黄金雷达 × 16-Skill CIO 每日精选研报（{output['market_date']} · 零编造全实测版）",
         "",
         f"- **同步时间**：`{output['generated_at_myt']}` (`{output['generated_at_utc']}`)",
-        f"- **全市场扫描池**：10 大核心主题 `{output['universe_count']}` 只美股（100% 实时 RTH 行情 + 期权链 + SEC EDGAR + 季度财报历史）",
+        f"- **全市场扫描池**：{output.get('sector_count', 11)} 大核心主题 `{output['universe_count']}` 只美股（100% 实时 RTH 行情 + 期权链 + SEC EDGAR + 季度财报历史）",
         f"- **数据真实性承诺**：**已废除所有主观公式估算胜率**；下文所有胜率、平均净盈亏、盈亏比(PF)与TP1达成率均源自过去 1 年真实 RTH 历史 K 线严格因果口径 C+ 回测（已扣 0.08% 双边滑点佣金）及实盘历史账本。",
         f"- **Market Risk Gate**：`{m['risk_gate']}` — {m['gate_label']}",
         f"- **跨市场 Regime Fusion**：{cm.get('regime_zh', '-')}",
@@ -1506,9 +1808,9 @@ def build_daily_briefing_markdown(output):
 
     if pb_bt:
         lines.extend([
-            "## 📊 各战法近 1 年真实因果回测基准（10 大板块全池 · 口径 C+ Pro · 已扣 0.08% 费率）",
+            "## 📊 各战法近 1 年真实因果回测基准（全池 · 口径 C+ Pro · 已扣 0.08% 费率）",
             "",
-            "| 战法名称 | 真实触发笔数 (n) | 实测胜率 | 实测均盈/笔 | 实测盈亏比 (PF) | TP1(≥4%) 实测达成率 | TP2(≥8%) 实测达成率 |",
+            "| 战法名称 | 真实触发笔数 (n) | 实测胜率 | 实测均盈/笔 | 实测盈亏比 (PF) | TP1(≥3.5%) 实测达成率 | TP2(≥6.5%) 实测达成率 |",
             "| --- | --- | --- | --- | --- | --- | --- |",
         ])
         for pb_name, st in sorted(pb_bt.items(), key=lambda x: x[1].get("avg_pnl", 0), reverse=True):
@@ -1518,12 +1820,12 @@ def build_daily_briefing_markdown(output):
         lines.append("")
 
     lines.extend([
-        f"## 🎯 今日 CIO 严选 Top {len(elite)} 精英标的（高实测胜率 + TP1 ≥ 4%~7%+）",
+        f"## 🎯 今日 CIO 严选 Top {len(elite)} 精英标的（高实测胜率 + 真实结构 TP1 ≥ 3.5%~7%+）",
         "",
     ])
 
     if not elite:
-        lines.append("> ⚠️ 今日全市场经 15-Skill P0–P4 风控与真实正期望回测门槛严选后，暂无达标标的，**建议空仓观望、宁缺毋滥**。")
+        lines.append("> ⚠️ 今日全市场经 16-Skill P0–P4 风控与真实正期望回测门槛严选后，暂无达标标的，**建议空仓观望、宁缺毋滥**。")
     else:
         lines.append("| 排名 | 标的 | 方向 | 板块 (产业链) | 现价 | 右侧触发价 | 硬止损 SL | TP1 (锁40%) | TP2 (锁35%) | 战法1年实测胜率/均盈 (样本n) | 组合权重 |")
         lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -1540,7 +1842,7 @@ def build_daily_briefing_markdown(output):
             )
 
         lines.append("")
-        lines.append("### 🔬 逐票全 15-Skill 真实证据链深度剖析（有理有据）")
+        lines.append("### 🔬 逐票全 16-Skill 真实证据链深度剖析（有理有据）")
         for p in elite:
             pl = p["plan"]
             dr = p.get("deep_research", {})
@@ -1548,6 +1850,7 @@ def build_daily_briefing_markdown(output):
             pb_s = eb.get("playbook", {})
             sc = dr.get("supply_chain", {})
             s4 = dr.get("structure_4d", {})
+            mk = dr.get("macd_kd") or {}
             ev = dr.get("event_radar", {})
             vm = dr.get("valuation", {})
             eh = dr.get("earnings_holders", {})
@@ -1560,11 +1863,12 @@ def build_daily_briefing_markdown(output):
                 f"- **③ 财报信用与机构持仓 (`earnings-guidance-playbook` + `us-institutional-research`)**：{eh.get('say_do_label','-')} · {inst_txt} · {eh.get('insider_summary','-')}",
                 f"- **④ 估值与安全边际 (`valuation-margin-of-safety`)**：`{vm.get('tag', '-')}` — {vm.get('summary', '-')}",
                 f"- **⑤ 黄金雷达 + 四维技术结构 (`tv-weinstein-box-sniper` + `technical-structure-sniper`)**：{p['stage']} · `{s4.get('wyckoff', '-')}` · 50MA `${p['ma50']}` / 150MA `${p['ma150']}` · RSMACD `{p['rsmacd']}` · 60D AVWAP `${s4.get('avwap_60', '-')}` ({s4.get('dist_avwap', 0):+.1f}%) · 20D RS `{s4.get('rs_20d', 0):+.1f}%` · OBV{'突破/强势' if s4.get('obv_bullish') else '偏弱'} · {'BB挤压蓄势' if s4.get('bb_squeeze') else '常规波幅'}",
-                f"- **⑥ 期权链与做市商筹码 (`options-gamma-flow`)**：{dr.get('gamma_note', '暂无数据')}",
-                f"- **⑦ 实时 SEC 8-K / Form 4 排雷 (`realtime-news-event-radar`)**：{ev.get('summary', '-')}",
+                f"- **⑥ MACD+KD 抄底/波段取箱 (`macd-kd-rebound-sniper`)**：{mk.get('summary', '暂无数据')}",
+                f"- **⑦ 期权链与做市商筹码 (`options-gamma-flow`)**：{dr.get('gamma_note', '暂无数据')}",
+                f"- **⑧ 实时 SEC 8-K / Form 4 排雷 (`realtime-news-event-radar`)**：{ev.get('summary', '-')}",
             ])
             if p["direction"] == "SHORT" and p.get("fund_weak_reasons"):
-                lines.append(f"- **⑧ 做空财务双核查 (`short-and-swing-sniper` · `FUND_WEAK {p['fund_weak_score']}/4`)**：{'；'.join(p['fund_weak_reasons'])}")
+                lines.append(f"- **⑨ 做空财务双核查 (`short-and-swing-sniper` · `FUND_WEAK {p['fund_weak_score']}/4`)**：{'；'.join(p['fund_weak_reasons'])}")
             if dr.get("warnings"):
                 lines.append(f"- **⚠️ CIO 风控预警 (`chief-investment-orchestrator`)**：{'；'.join(dr['warnings'])}")
             lines.append(f"- **🎯 口径 C+ 执行点位**：右侧触发 `${pl['trigger']:.2f}` | SL `${pl['sl']:.2f}` (-{pl['risk_pct']}%) | TP1 `${pl['tp1']:.2f}` (+{pl['tp1_pct']}%) | 呼吸SL `${pl['breathe_sl']:.2f}` | 锁盈位 `${pl['lock_sl']:.2f}` | TP2 `${pl['tp2']:.2f}` (+{pl['tp2_pct']}%)")
