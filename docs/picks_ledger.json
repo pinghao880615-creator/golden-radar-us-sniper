@@ -597,15 +597,15 @@
       "tp2": 36.15,
       "risk_pct": 4.8,
       "audit": {
-        "status": "ACTIVE_OPEN",
-        "status_zh": "⚡ 已触发持仓跟踪中",
+        "status": "CLOSED_WIN_TP2",
+        "status_zh": "🏆 打满TP2+尾仓止盈",
         "triggered": true,
-        "latest_price": 36.58,
-        "cp_pnl": 7.71,
-        "bare_pnl": 14.85,
-        "max_favorable": 14.95,
+        "latest_price": 39.35,
+        "cp_pnl": 10.05,
+        "bare_pnl": 23.54,
+        "max_favorable": 29.45,
         "max_adverse": -1.16,
-        "diagnosis": "已落袋75%，25%尾仓追踪大肉中"
+        "diagnosis": "吃满TP2+25%尾仓均线追踪大肉离场"
       }
     },
     {
@@ -728,9 +728,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 206.49,
-        "cp_pnl": 4.07,
-        "bare_pnl": 5.45,
+        "latest_price": 206.04,
+        "cp_pnl": 3.94,
+        "bare_pnl": 5.22,
         "max_favorable": 7.24,
         "max_adverse": -0.17,
         "diagnosis": "已落袋40%，剩余60%呼吸保护中"
@@ -760,9 +760,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 79.96,
-        "cp_pnl": 2.3,
-        "bare_pnl": 3.8,
+        "latest_price": 78.9,
+        "cp_pnl": 0.94,
+        "bare_pnl": 2.43,
         "max_favorable": 4.45,
         "max_adverse": -0.87,
         "diagnosis": "已触发，持仓盯防SL"
@@ -792,12 +792,12 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 293.71,
-        "cp_pnl": 5.58,
-        "bare_pnl": 9.45,
-        "max_favorable": 11.12,
+        "latest_price": 303.33,
+        "cp_pnl": 7.65,
+        "bare_pnl": 13.04,
+        "max_favorable": 16.84,
         "max_adverse": -0.05,
-        "diagnosis": "已落袋40%，剩余60%呼吸保护中"
+        "diagnosis": "已锁+0.2R稳赚，冲刺TP2中"
       }
     },
     {
@@ -824,9 +824,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 384.24,
-        "cp_pnl": 0.54,
-        "bare_pnl": 2.04,
+        "latest_price": 384.21,
+        "cp_pnl": 0.53,
+        "bare_pnl": 2.03,
         "max_favorable": 7.87,
         "max_adverse": -1.03,
         "diagnosis": "已触发，持仓盯防SL"
@@ -856,9 +856,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 332.21,
-        "cp_pnl": 2.6,
-        "bare_pnl": 3.53,
+        "latest_price": 324.52,
+        "cp_pnl": 0.22,
+        "bare_pnl": 1.13,
         "max_favorable": 5.46,
         "max_adverse": -1.12,
         "diagnosis": "已触发，持仓盯防SL"
@@ -888,9 +888,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 219.37,
-        "cp_pnl": 4.11,
-        "bare_pnl": 4.62,
+        "latest_price": 215.04,
+        "cp_pnl": 2.06,
+        "bare_pnl": 2.56,
         "max_favorable": 5.74,
         "max_adverse": -0.62,
         "diagnosis": "已触发，持仓盯防SL"
@@ -920,9 +920,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 188.5,
-        "cp_pnl": 3.99,
-        "bare_pnl": 4.55,
+        "latest_price": 188.36,
+        "cp_pnl": 3.91,
+        "bare_pnl": 4.47,
         "max_favorable": 6.13,
         "max_adverse": -0.6,
         "diagnosis": "已触发，持仓盯防SL"
@@ -952,9 +952,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 91.1,
-        "cp_pnl": 5.0,
-        "bare_pnl": 6.3,
+        "latest_price": 91.11,
+        "cp_pnl": 5.01,
+        "bare_pnl": 6.31,
         "max_favorable": 6.93,
         "max_adverse": -0.4,
         "diagnosis": "已锁+0.2R稳赚，冲刺TP2中"
@@ -984,9 +984,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 78.38,
-        "cp_pnl": 0.05,
-        "bare_pnl": 1.27,
+        "latest_price": 77.35,
+        "cp_pnl": -1.27,
+        "bare_pnl": -0.06,
         "max_favorable": 3.82,
         "max_adverse": -1.41,
         "diagnosis": "已触发，持仓盯防SL"
@@ -1016,10 +1016,10 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 158.88,
-        "cp_pnl": 2.77,
-        "bare_pnl": 4.12,
-        "max_favorable": 4.86,
+        "latest_price": 159.16,
+        "cp_pnl": 2.95,
+        "bare_pnl": 4.31,
+        "max_favorable": 5.38,
         "max_adverse": 0.15,
         "diagnosis": "已触发，持仓盯防SL"
       }
@@ -1080,9 +1080,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 33.68,
-        "cp_pnl": -1.08,
-        "bare_pnl": 0.39,
+        "latest_price": 33.5,
+        "cp_pnl": -1.61,
+        "bare_pnl": -0.15,
         "max_favorable": 3.04,
         "max_adverse": -1.95,
         "diagnosis": "已触发，持仓盯防SL"
@@ -1144,10 +1144,10 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 50.13,
-        "cp_pnl": 3.38,
-        "bare_pnl": 4.46,
-        "max_favorable": 4.48,
+        "latest_price": 49.6,
+        "cp_pnl": 2.28,
+        "bare_pnl": 3.35,
+        "max_favorable": 4.54,
         "max_adverse": -0.77,
         "diagnosis": "已触发，持仓盯防SL"
       }
@@ -1176,9 +1176,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 56.49,
-        "cp_pnl": 1.47,
-        "bare_pnl": 2.02,
+        "latest_price": 55.54,
+        "cp_pnl": -0.24,
+        "bare_pnl": 0.31,
         "max_favorable": 3.83,
         "max_adverse": -0.76,
         "diagnosis": "已触发，持仓盯防SL"
@@ -1208,10 +1208,10 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 285.73,
-        "cp_pnl": 2.09,
-        "bare_pnl": 4.08,
-        "max_favorable": 4.67,
+        "latest_price": 284.64,
+        "cp_pnl": 1.7,
+        "bare_pnl": 3.68,
+        "max_favorable": 4.9,
         "max_adverse": 0.17,
         "diagnosis": "已触发，持仓盯防SL"
       }
@@ -1304,12 +1304,12 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 25.02,
-        "cp_pnl": 4.93,
-        "bare_pnl": 5.76,
-        "max_favorable": 9.04,
+        "latest_price": 23.76,
+        "cp_pnl": 9.72,
+        "bare_pnl": 10.49,
+        "max_favorable": 10.96,
         "max_adverse": -2.67,
-        "diagnosis": "已触发，持仓盯防SL"
+        "diagnosis": "已落袋40%，剩余60%呼吸保护中"
       }
     },
     {
@@ -1336,9 +1336,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 91.1,
-        "cp_pnl": 3.02,
-        "bare_pnl": 4.11,
+        "latest_price": 91.11,
+        "cp_pnl": 3.03,
+        "bare_pnl": 4.13,
         "max_favorable": 4.73,
         "max_adverse": 0.98,
         "diagnosis": "已触发，持仓盯防SL"
@@ -1464,9 +1464,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 32.68,
-        "cp_pnl": 4.73,
-        "bare_pnl": 5.11,
+        "latest_price": 31.89,
+        "cp_pnl": 2.19,
+        "bare_pnl": 2.57,
         "max_favorable": 7.27,
         "max_adverse": 0.29,
         "diagnosis": "已触发，持仓盯防SL"
@@ -1496,12 +1496,12 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 59.39,
-        "cp_pnl": 4.53,
-        "bare_pnl": 5.95,
-        "max_favorable": 6.18,
+        "latest_price": 58.33,
+        "cp_pnl": 5.55,
+        "bare_pnl": 7.64,
+        "max_favorable": 7.68,
         "max_adverse": -0.76,
-        "diagnosis": "已落袋40%，剩余60%呼吸保护中"
+        "diagnosis": "已锁+0.2R稳赚，冲刺TP2中"
       }
     },
     {
@@ -1592,9 +1592,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 384.24,
+        "latest_price": 384.21,
         "cp_pnl": -2.77,
-        "bare_pnl": -1.91,
+        "bare_pnl": -1.92,
         "max_favorable": 1.96,
         "max_adverse": -3.05,
         "diagnosis": "已触发，持仓盯防SL"
@@ -1816,10 +1816,10 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 230.71,
-        "cp_pnl": 0.95,
-        "bare_pnl": 2.78,
-        "max_favorable": 2.89,
+        "latest_price": 229.63,
+        "cp_pnl": 0.48,
+        "bare_pnl": 2.3,
+        "max_favorable": 3.77,
         "max_adverse": -0.64,
         "diagnosis": "已触发，持仓盯防SL"
       }
@@ -1880,11 +1880,11 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 432.49,
-        "cp_pnl": -1.2,
-        "bare_pnl": -0.88,
+        "latest_price": 427.29,
+        "cp_pnl": -2.39,
+        "bare_pnl": -2.07,
         "max_favorable": 0.89,
-        "max_adverse": -1.2,
+        "max_adverse": -2.36,
         "diagnosis": "已触发，持仓盯防SL"
       }
     },
@@ -1944,11 +1944,11 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 33.68,
-        "cp_pnl": -1.34,
-        "bare_pnl": -0.47,
+        "latest_price": 33.5,
+        "cp_pnl": -1.87,
+        "bare_pnl": -1.0,
         "max_favorable": 2.16,
-        "max_adverse": -1.18,
+        "max_adverse": -1.52,
         "diagnosis": "已触发，持仓盯防SL"
       }
     },
@@ -2072,10 +2072,10 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 165.89,
-        "cp_pnl": 1.51,
-        "bare_pnl": 2.71,
-        "max_favorable": 2.9,
+        "latest_price": 164.51,
+        "cp_pnl": 0.67,
+        "bare_pnl": 1.86,
+        "max_favorable": 3.51,
         "max_adverse": 0.31,
         "diagnosis": "已触发，持仓盯防SL"
       }
@@ -2328,12 +2328,12 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 247.11,
-        "cp_pnl": 5.3,
-        "bare_pnl": 6.41,
-        "max_favorable": 7.13,
+        "latest_price": 255.55,
+        "cp_pnl": 9.24,
+        "bare_pnl": 10.04,
+        "max_favorable": 13.51,
         "max_adverse": 0.79,
-        "diagnosis": "已触发，持仓盯防SL"
+        "diagnosis": "已落袋40%，剩余60%呼吸保护中"
       }
     },
     {
@@ -2456,12 +2456,12 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 53.26,
-        "cp_pnl": 0.47,
-        "bare_pnl": 1.66,
-        "max_favorable": 2.42,
+        "latest_price": 54.87,
+        "cp_pnl": 4.06,
+        "bare_pnl": 4.72,
+        "max_favorable": 7.6,
         "max_adverse": -0.12,
-        "diagnosis": "已触发，持仓盯防SL"
+        "diagnosis": "已落袋40%，剩余60%呼吸保护中"
       }
     },
     {
@@ -2517,15 +2517,15 @@
       "tp2": 90.65,
       "risk_pct": 4.46,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
+        "status": "EXPIRED_NO_TRIGGER",
+        "status_zh": "⏱️ 超期未触发撤单 (0%亏)",
         "triggered": false,
-        "latest_price": 80.95,
+        "latest_price": 81.79,
         "cp_pnl": 0.0,
-        "bare_pnl": 0.14,
-        "max_favorable": 0.25,
+        "bare_pnl": 1.18,
+        "max_favorable": 2.77,
         "max_adverse": -1.41,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "diagnosis": "有效期内动能不足未触及触发价，口径C+自动撤单（0%亏）"
       }
     },
     {
@@ -2552,9 +2552,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 53.56,
-        "cp_pnl": -0.58,
-        "bare_pnl": 0.13,
+        "latest_price": 52.87,
+        "cp_pnl": -1.86,
+        "bare_pnl": -1.16,
         "max_favorable": 2.09,
         "max_adverse": -2.52,
         "diagnosis": "已触发，持仓盯防SL"
@@ -2581,15 +2581,15 @@
       "tp2": 38.83,
       "risk_pct": 5.04,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
+        "status": "EXPIRED_NO_TRIGGER",
+        "status_zh": "⏱️ 超期未触发撤单 (0%亏)",
         "triggered": false,
-        "latest_price": 33.68,
+        "latest_price": 33.5,
         "cp_pnl": 0.0,
-        "bare_pnl": -2.01,
+        "bare_pnl": -2.53,
         "max_favorable": 0.31,
-        "max_adverse": -2.71,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "max_adverse": -3.04,
+        "diagnosis": "有效期内动能不足未触及触发价，口径C+自动撤单（0%亏）"
       }
     },
     {
@@ -2616,10 +2616,10 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 230.71,
-        "cp_pnl": 1.26,
-        "bare_pnl": 2.19,
-        "max_favorable": 2.3,
+        "latest_price": 229.63,
+        "cp_pnl": 0.79,
+        "bare_pnl": 1.71,
+        "max_favorable": 3.18,
         "max_adverse": 0.04,
         "diagnosis": "已触发，持仓盯防SL"
       }
@@ -2677,15 +2677,15 @@
       "tp2": 64.31,
       "risk_pct": 4.17,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
+        "status": "EXPIRED_NO_TRIGGER",
+        "status_zh": "⏱️ 超期未触发撤单 (0%亏)",
         "triggered": false,
-        "latest_price": 57.79,
+        "latest_price": 56.97,
         "cp_pnl": 0.0,
-        "bare_pnl": -0.86,
+        "bare_pnl": -2.26,
         "max_favorable": 0.0,
-        "max_adverse": -2.41,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "max_adverse": -2.71,
+        "diagnosis": "有效期内动能不足未触及触发价，口径C+自动撤单（0%亏）"
       }
     },
     {
@@ -2709,15 +2709,15 @@
       "tp2": 256.55,
       "risk_pct": 4.61,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 230.71,
-        "cp_pnl": 0.0,
-        "bare_pnl": 0.8,
-        "max_favorable": 0.91,
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 229.63,
+        "cp_pnl": -0.66,
+        "bare_pnl": 0.33,
+        "max_favorable": 1.77,
         "max_adverse": -0.82,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -2744,11 +2744,11 @@
         "status": "WAITING_TRIGGER",
         "status_zh": "⏳ 有效期内待触发",
         "triggered": false,
-        "latest_price": 33.68,
+        "latest_price": 33.5,
         "cp_pnl": 0.0,
-        "bare_pnl": -1.49,
+        "bare_pnl": -2.02,
         "max_favorable": 0.2,
-        "max_adverse": -2.19,
+        "max_adverse": -2.53,
         "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
       }
     },
@@ -2773,15 +2773,15 @@
       "tp2": 179.7,
       "risk_pct": 3.25,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
+        "status": "INVALIDATED_BEFORE_TRIGGER",
+        "status_zh": "🛡️ 未触发先破损 (未进场 0%亏)",
         "triggered": false,
-        "latest_price": 163.25,
+        "latest_price": 160.74,
         "cp_pnl": 0.0,
-        "bare_pnl": -0.92,
+        "bare_pnl": -2.44,
         "max_favorable": 0.25,
-        "max_adverse": -1.2,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "max_adverse": -2.56,
+        "diagnosis": "未站上触发价前先跌破SL，信号自清洗作废（0%亏）"
       }
     },
     {
@@ -2805,15 +2805,15 @@
       "tp2": 48.53,
       "risk_pct": 4.45,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 43.5,
-        "cp_pnl": 0.0,
-        "bare_pnl": 0.69,
-        "max_favorable": 1.62,
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 43.87,
+        "cp_pnl": -0.03,
+        "bare_pnl": 1.55,
+        "max_favorable": 3.66,
         "max_adverse": -0.73,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -2840,11 +2840,11 @@
         "status": "WAITING_TRIGGER",
         "status_zh": "⏳ 有效期内待触发",
         "triggered": false,
-        "latest_price": 277.2,
+        "latest_price": 275.7,
         "cp_pnl": 0.0,
-        "bare_pnl": -0.35,
-        "max_favorable": 0.19,
-        "max_adverse": -0.97,
+        "bare_pnl": -0.89,
+        "max_favorable": 0.82,
+        "max_adverse": -0.99,
         "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
       }
     },
@@ -2869,15 +2869,15 @@
       "tp2": 63.95,
       "risk_pct": 4.41,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
+        "status": "EXPIRED_NO_TRIGGER",
+        "status_zh": "⏱️ 超期未触发撤单 (0%亏)",
         "triggered": false,
-        "latest_price": 56.49,
+        "latest_price": 55.54,
         "cp_pnl": 0.0,
-        "bare_pnl": -1.19,
+        "bare_pnl": -2.85,
         "max_favorable": -0.38,
-        "max_adverse": -1.36,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "max_adverse": -3.08,
+        "diagnosis": "有效期内动能不足未触及触发价，口径C+自动撤单（0%亏）"
       }
     },
     {
@@ -2901,15 +2901,15 @@
       "tp2": 58.51,
       "risk_pct": 3.95,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 53.18,
-        "cp_pnl": 0.0,
-        "bare_pnl": 0.59,
-        "max_favorable": 2.42,
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 54.13,
+        "cp_pnl": 0.38,
+        "bare_pnl": 2.38,
+        "max_favorable": 4.79,
         "max_adverse": -0.83,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -2936,10 +2936,10 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 208.82,
-        "cp_pnl": -0.7,
-        "bare_pnl": 0.66,
-        "max_favorable": 1.85,
+        "latest_price": 204.79,
+        "cp_pnl": 1.24,
+        "bare_pnl": 2.57,
+        "max_favorable": 2.69,
         "max_adverse": -0.33,
         "diagnosis": "已触发，持仓盯防SL"
       }
@@ -2965,15 +2965,15 @@
       "tp2": 76.56,
       "risk_pct": 5.15,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 64.84,
-        "cp_pnl": 0.0,
-        "bare_pnl": -1.44,
-        "max_favorable": 1.5,
-        "max_adverse": -1.81,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 63.52,
+        "cp_pnl": -4.3,
+        "bare_pnl": -3.45,
+        "max_favorable": 1.84,
+        "max_adverse": -3.53,
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -3000,9 +3000,9 @@
         "status": "ACTIVE_OPEN",
         "status_zh": "⚡ 已触发持仓跟踪中",
         "triggered": true,
-        "latest_price": 62.61,
-        "cp_pnl": -0.03,
-        "bare_pnl": 1.56,
+        "latest_price": 62.38,
+        "cp_pnl": 0.33,
+        "bare_pnl": 1.92,
         "max_favorable": 3.62,
         "max_adverse": -3.16,
         "diagnosis": "已触发，持仓盯防SL"
@@ -3029,15 +3029,15 @@
       "tp2": 88.42,
       "risk_pct": 2.76,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 80.95,
-        "cp_pnl": 0.0,
-        "bare_pnl": 0.21,
-        "max_favorable": 0.21,
-        "max_adverse": 0.21,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 81.79,
+        "cp_pnl": 0.09,
+        "bare_pnl": 1.25,
+        "max_favorable": 2.85,
+        "max_adverse": 0.27,
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -3061,15 +3061,15 @@
       "tp2": 14.7,
       "risk_pct": 6.5,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 17.07,
-        "cp_pnl": 0.0,
-        "bare_pnl": -0.62,
-        "max_favorable": -0.62,
-        "max_adverse": -0.62,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 16.86,
+        "cp_pnl": 0.51,
+        "bare_pnl": 0.59,
+        "max_favorable": 1.0,
+        "max_adverse": -1.12,
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -3093,15 +3093,15 @@
       "tp2": 19.54,
       "risk_pct": 6.5,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 25.02,
-        "cp_pnl": 0.0,
-        "bare_pnl": -0.2,
-        "max_favorable": -0.2,
-        "max_adverse": -0.2,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 23.76,
+        "cp_pnl": 3.94,
+        "bare_pnl": 4.83,
+        "max_favorable": 5.33,
+        "max_adverse": -1.2,
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -3125,15 +3125,15 @@
       "tp2": 183.86,
       "risk_pct": 3.6,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 208.82,
-        "cp_pnl": 0.0,
-        "bare_pnl": -0.42,
-        "max_favorable": -0.42,
-        "max_adverse": -0.42,
-        "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 204.79,
+        "cp_pnl": 0.46,
+        "bare_pnl": 1.52,
+        "max_favorable": 1.64,
+        "max_adverse": -1.3,
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -3160,11 +3160,11 @@
         "status": "WAITING_TRIGGER",
         "status_zh": "⏳ 有效期内待触发",
         "triggered": false,
-        "latest_price": 57.5,
+        "latest_price": 56.44,
         "cp_pnl": 0.0,
-        "bare_pnl": -0.07,
-        "max_favorable": -0.07,
-        "max_adverse": -0.07,
+        "bare_pnl": 1.77,
+        "max_favorable": 2.19,
+        "max_adverse": -1.25,
         "diagnosis": "仍在有效期内，尚未放量站稳/跌穿触发价，继续空仓观望"
       }
     },
@@ -3189,15 +3189,15 @@
       "tp2": 114.82,
       "risk_pct": 2.8,
       "audit": {
-        "status": "WAITING_TRIGGER",
-        "status_zh": "⏳ 有效期内待触发",
-        "triggered": false,
-        "latest_price": 105.38,
-        "cp_pnl": 0.0,
-        "bare_pnl": 0.0,
-        "max_favorable": 0.0,
-        "max_adverse": 0.0,
-        "diagnosis": "等待开盘后首根 15m 实盘 K 线"
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 104.92,
+        "cp_pnl": -1.03,
+        "bare_pnl": -0.44,
+        "max_favorable": 1.3,
+        "max_adverse": -0.62,
+        "diagnosis": "已触发，持仓盯防SL"
       }
     },
     {
@@ -3221,10 +3221,106 @@
       "tp2": 492.83,
       "risk_pct": 3.18,
       "audit": {
+        "status": "ACTIVE_OPEN",
+        "status_zh": "⚡ 已触发持仓跟踪中",
+        "triggered": true,
+        "latest_price": 459.4,
+        "cp_pnl": -0.61,
+        "bare_pnl": -0.53,
+        "max_favorable": 1.16,
+        "max_adverse": -0.88,
+        "diagnosis": "已触发，持仓盯防SL"
+      }
+    },
+    {
+      "id": "2026-12-30|RXRX|SHORT",
+      "rec_date": "2026-12-30",
+      "rec_ts": 1798661643,
+      "symbol": "RXRX",
+      "name": "Recursion Pharmaceuticals, Inc.",
+      "direction": "SHORT",
+      "sector": "AI / 算力",
+      "playbook": "MS3 反抽50MA/EMA20遇阻空 (5%+大波段)",
+      "timeframe": "1D 日线波段",
+      "valid_until": "2027-01-04",
+      "rec_price": 2.92,
+      "trigger": 2.9,
+      "sl": 3.09,
+      "tp1": 2.58,
+      "breathe_sl": 2.95,
+      "lock_trig": 2.52,
+      "lock_sl": 2.85,
+      "tp2": 2.4,
+      "risk_pct": 6.5,
+      "audit": {
         "status": "WAITING_TRIGGER",
         "status_zh": "⏳ 有效期内待触发",
         "triggered": false,
-        "latest_price": 461.84,
+        "latest_price": 2.92,
+        "cp_pnl": 0.0,
+        "bare_pnl": 0.0,
+        "max_favorable": 0.0,
+        "max_adverse": 0.0,
+        "diagnosis": "等待开盘后首根 15m 实盘 K 线"
+      }
+    },
+    {
+      "id": "2026-12-30|TTWO|SHORT",
+      "rec_date": "2026-12-30",
+      "rec_ts": 1798661643,
+      "symbol": "TTWO",
+      "name": "Take-Two Interactive Software, ",
+      "direction": "SHORT",
+      "sector": "Nasdaq 100",
+      "playbook": "MS3 反抽50MA/EMA20遇阻空 (5%+大波段)",
+      "timeframe": "1D 日线波段",
+      "valid_until": "2027-01-04",
+      "rec_price": 204.82,
+      "trigger": 204.82,
+      "sl": 214.28,
+      "tp1": 192.89,
+      "breathe_sl": 207.19,
+      "lock_trig": 190.5,
+      "lock_sl": 202.45,
+      "tp2": 183.86,
+      "risk_pct": 4.62,
+      "audit": {
+        "status": "WAITING_TRIGGER",
+        "status_zh": "⏳ 有效期内待触发",
+        "triggered": false,
+        "latest_price": 204.82,
+        "cp_pnl": 0.0,
+        "bare_pnl": 0.0,
+        "max_favorable": 0.0,
+        "max_adverse": 0.0,
+        "diagnosis": "等待开盘后首根 15m 实盘 K 线"
+      }
+    },
+    {
+      "id": "2026-12-30|ZBRA|LONG",
+      "rec_date": "2026-12-30",
+      "rec_ts": 1798661643,
+      "symbol": "ZBRA",
+      "name": "Zebra Technologies Corporation",
+      "direction": "LONG",
+      "sector": "科技综合",
+      "playbook": "MK1 MACD+KD 关键K取箱抄底 (5%+波段)",
+      "timeframe": "1D 日线波段",
+      "valid_until": "2027-01-04",
+      "rec_price": 324.36,
+      "trigger": 324.36,
+      "sl": 313.93,
+      "tp1": 338.4,
+      "breathe_sl": 321.75,
+      "lock_trig": 341.21,
+      "lock_sl": 326.97,
+      "tp2": 349.8,
+      "risk_pct": 3.22,
+      "audit": {
+        "status": "WAITING_TRIGGER",
+        "status_zh": "⏳ 有效期内待触发",
+        "triggered": false,
+        "latest_price": 324.36,
         "cp_pnl": 0.0,
         "bare_pnl": 0.0,
         "max_favorable": 0.0,
@@ -3234,9 +3330,8 @@
     }
   ],
   "adaptive_weights": {
-    "软体 / 云": 1.12,
-    "科技综合": 1.12,
     "虚拟货币相关": 1.12,
+    "Nasdaq 100": 1.12,
     "核电 / 电力": 0.88,
     "网络安全": 1.12
   },
@@ -3246,8 +3341,8 @@
     "4H/1D S2 50MA压制转空": 1.0,
     "1D L4 Stage2强势回踩": 1.1,
     "ML4 超卖恐慌反转 (5%+大波段)": 1.1,
-    "ML3 50MA/EMA20回踩承接 (5%+波段)": 1.0,
-    "MS3 反抽50MA/EMA20遇阻空 (5%+大波段)": 1.0,
+    "ML3 50MA/EMA20回踩承接 (5%+波段)": 0.85,
+    "MS3 反抽50MA/EMA20遇阻空 (5%+大波段)": 1.1,
     "MS4 空头趋势超买反抽空 (5%+波段)": 1.0,
     "L2 放量收复EMA20反转 (5%+波段)": 1.0,
     "MK1 MACD+KD 关键K取箱抄底 (5%+波段)": 1.0
