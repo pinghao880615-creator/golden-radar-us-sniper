@@ -1620,7 +1620,10 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
         conf_zh = "低（逆日线）"
     elif has_1h_exhaust:
         status = "WAIT_PULLBACK"
-        status_zh = "⏳ 短中周期已现见顶/超买预警：勿追高，等 15m/1h 缩量回踩企稳再接更稳"
+        if plan_dir == "SHORT":
+            status_zh = "⏳ 短中周期已现超卖/反弹预警：勿地板追空，等 15m/1h 缩量反抽受阻再空更稳"
+        else:
+            status_zh = "⏳ 短中周期已现见顶/超买预警：勿追高，等 15m/1h 缩量回踩企稳再接更稳"
         conf_zh = "中"
     elif m15_aligned:
         status = "READY"
@@ -1628,7 +1631,10 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
         conf_zh = "高" if pass_cnt == 4 else "中"
     else:
         status = "WAIT_PULLBACK"
-        status_zh = "⏳ 15m 还在回调：现价最多极轻仓试探，等 15m 转回同向再加仓更稳"
+        if plan_dir == "SHORT":
+            status_zh = "⏳ 15m 还在反抽：现价最多极轻仓试探，等 15m 受阻转跌再加仓更稳"
+        else:
+            status_zh = "⏳ 15m 还在回调：现价最多极轻仓试探，等 15m 转回上涨再加仓更稳"
         conf_zh = "中"
 
     return {
