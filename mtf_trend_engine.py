@@ -1427,42 +1427,106 @@ def _compute_volume_profile(bars_5m, bars_1d, orderbook_lv3=None):
     }
 
 
-def _build_conflict_synthesis(price, tfs, stops):
+def _build_conflict_synthesis(price, tfs, stops, ctx=None):
     """
-    🧭 综合冲突拆解：直击「短周期跌、大周期涨（最容易做空被打止损）」或「短周期涨、大周期跌（弱势反抽陷阱）」痛点，
-    给出明确的大周期结构止损价与稳妥做法。
+    🧭 综合冲突拆解（全周期联动：5m–30m 短线 × 1h/4h 波段 × 1D/1W 宏观大势 × 4h/1h 高危反转预警）：
+      - 自动识别「1D/1W 大空头中的弱势反抽 + 4h 放量长上影/死叉见顶」陷阱，绝不误报“多头共振”！
+      - 自动识别「短周期跌、大周期涨」与「顺大势但 4h 已现高危反转」情形，给出清晰的大周期防守位与行动建议。
     """
     s_short = sum(tfs[k].get("score", 0) for k in ("5m", "15m", "30m") if tfs[k].get("ready"))
     s_high = sum(tfs[k].get("score", 0) for k in ("1h", "4h") if tfs[k].get("ready"))
     tf1h = tfs.get("1h") or {}
     tf4h = tfs.get("4h") or {}
+    tf1d = tfs.get("1D") or {}
+    tf1w = tfs.get("1W") or {}
+
+    s1d = tf1d.get("score", 0) if tf1d.get("ready") else 0
+    s1w = tf1w.get("score", 0) if tf1w.get("ready") else 0
+    macro_bear = (s1d <= -12 and s1w <= -12) or (s1d <= -22)
+    macro_bull = (s1d >= 12 and s1w >= 12) or (s1d >= 22)
+
+    h4_high_pullback = tf4h.get("rev_severity") == "HIGH" and tf4h.get("rev_side") == "PULLBACK"
+    h4_high_bounce = tf4h.get("rev_severity") == "HIGH" and tf4h.get("rev_side") == "BOUNCE"
+    h4_reasons = "；".join((tf4h.get("rev_reasons") or [])[:2])
+
     h1_hi = round((tf1h.get("swing_high") or stops["SHORT"]["sl2"]["price"]) + 0.20 * (tf1h.get("atr14") or 0), 2)
     h1_lo = round(max(0.01, (tf1h.get("swing_low") or stops["LONG"]["sl2"]["price"]) - 0.20 * (tf1h.get("atr14") or 0)), 2)
     h1_hi_pct = round(((h1_hi - price) / max(0.01, price)) * 100.0, 1)
     h1_lo_pct = round(((h1_lo - price) / max(0.01, price)) * 100.0, 1)
 
+    vwap = (ctx or {}).get("vwap")
+    below_vwap_note = f"（且现价仍在 VWAP ${vwap:.2f} 下方受压）" if (vwap and price < vwap * 0.996) else ""
+    above_vwap_note = f"（且现价仍在 VWAP ${vwap:.2f} 上方托举）" if (vwap and price > vwap * 1.004) else ""
+
+    # 1. Classic Intraday vs Mid-TF Conflict (5m–30m fighting 1h/4h)
     if s_short <= -20 and (s_high >= 15 or tf4h.get("score", 0) >= 18):
+        if macro_bear:
+            return (
+                f"⚠️ 弱势反抽转弱（4h 虽曾偏多，但 1D/1W 大趋势偏空且 5m–30m 已转跌）："
+                f"切勿抄底接多！盯紧 1h 支撑 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%），放量跌破即确认反抽结束、回归大空头。"
+            )
         return (
             f"短周期在跌、大周期在涨：这时做空最容易被反弹打止损。"
             f"更稳妥是等小周期出现反弹迹象后，顺大周期找做多机会；"
             f"如果一定要做空，仓位要减小，止损放在 1h 结构高点之上 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%），而不是 5m 的近高点。"
         )
     if s_short >= 20 and (s_high <= -15 or tf4h.get("score", 0) <= -18):
+        if macro_bull:
+            return (
+                f"短周期反弹修复、1D/1W 大趋势仍偏多（但 1h/4h 尚未翻多）："
+                f"此时追空极易被大趋势拉爆，追多又嫌 4h 压制。建议等放量站稳 1h 压制 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%）再顺大势做多。"
+            )
         return (
             f"短周期在涨、大周期在跌：这时追多极易买在弱势反抽高点被套。"
             f"更稳妥是等小周期出现滞涨/阴包阳或顶背离后，顺大周期找做空机会；"
             f"如果一定要抢反弹，仓位减半，止损放在 1h 结构低点之下 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%）。"
         )
-    if s_short >= 20 and s_high >= 15:
+
+    # 2. Mid/Short Bullish — MUST cross-check against 1D/1W Bear Macro & 4h High-Risk Reversal!
+    if s_short >= 12 and s_high >= 15:
+        if macro_bear and h4_high_pullback:
+            return (
+                f"⚠️ 弱势反抽见顶高危（5m–4h 虽偏多，但 1D/1W 仍处大空头，且 4h 刚现高危回落信号：{h4_reasons}）{below_vwap_note}："
+                f"严禁在此追高做多！首选空仓观望，若放量跌破 1h 支撑 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%）即确认反抽结束、回归大空头。"
+            )
+        if macro_bear:
+            return (
+                f"⚠️ 逆日/周线大势反抽（5m–4h 偏多，但 1D/1W 仍处空头下跌趋势）{below_vwap_note}："
+                f"属大空头里的反弹，严禁重仓追多！若放量跌破 1h 支撑 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%）说明反抽结束；"
+                f"若轻仓短多必须严守 ${h1_lo:.2f} 止损并逢阻力分批落袋。"
+            )
+        if h4_high_pullback:
+            return (
+                f"🟡 多头趋势但 4h 已现高危见顶回落迹象（{h4_reasons}）：切勿在此追高！"
+                f"持有多单请收紧止损至 1h 结构低点 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%），空仓等 15m/1h 缩量回踩企稳再接更稳。"
+            )
         return (
-            f"大小周期多头共振（4h/1h 与 5m–30m 同向偏多）：严禁逆势摸顶做空。"
+            f"大小周期多头共振（1D/4h/1h 与短周期同向偏多）：严禁逆势摸顶做空。"
             f"以顺势回踩 15m/1h EMA20 企稳做多为主，防洗盘止损锚定 1h 结构低点 ${h1_lo:.2f}（{h1_lo_pct:+.1f}%）。"
         )
-    if s_short <= -20 and s_high <= -15:
+
+    # 3. Mid/Short Bearish — MUST cross-check against 1D/1W Bull Macro & 4h High-Risk Bounce!
+    if s_short <= -12 and s_high <= -15:
+        if macro_bull and h4_high_bounce:
+            return (
+                f"⚠️ 逆大势回调见底高危（5m–4h 虽偏空，但 1D/1W 仍处大多头，且 4h 刚现高危反弹信号：{h4_reasons}）{above_vwap_note}："
+                f"严禁地板追空！若放量站上 1h 压制 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%）即确认回调结束、重回大上升趋势。"
+            )
+        if macro_bull:
+            return (
+                f"⚠️ 逆日/周线大势短空（5m–4h 偏空，但 1D/1W 仍处多头上升趋势）{above_vwap_note}："
+                f"属牛市趋势里的回调，切忌地板重仓追空！若反抽站回 1h 压制 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%）空单立刻撤退，顺大势找回踩企稳买点更稳。"
+            )
+        if h4_high_bounce:
+            return (
+                f"🟡 空头趋势但 4h 已现高危反弹迹象（{h4_reasons}）：切勿地板追空！"
+                f"持有空单请收紧止损至 1h 结构高点 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%），空仓等 15m/1h 缩量反抽受阻再空更稳。"
+            )
         return (
-            f"大小周期空头共振（4h/1h 与 5m–30m 同向偏空）：严禁盲目抄底接飞刀。"
+            f"大小周期空头共振（1D/4h/1h 与短周期同向偏空）：严禁盲目抄底接飞刀。"
             f"以反抽受阻轻仓顺势看空为主，防洗盘止损锚定 1h 结构高点 ${h1_hi:.2f}（{h1_hi_pct:+.1f}%）。"
         )
+
     return (
         f"大小周期多空拉锯震荡：最容易「买跌就涨、买涨就跌」。"
         f"建议耐心空仓等待 15m/1h 放量站稳或跌破关键结构位后再动手（上方 1h 压制 ${h1_hi:.2f} / 下方 1h 支撑 ${h1_lo:.2f}）。"
@@ -1679,15 +1743,37 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
     has_1h_exhaust = (plan_dir == "LONG" and (tf1h.get("td_sell", 0) >= 8 or tf1h.get("sk", 50) >= 85 or tf1h.get("has_reversal_sign"))) or (
         plan_dir == "SHORT" and (tf1h.get("td_buy", 0) >= 8 or tf1h.get("sk", 50) <= 15 or tf1h.get("has_reversal_sign"))
     )
+    has_4h_high_rev = (
+        tf4h.get("rev_severity") == "HIGH"
+        and ((plan_dir == "LONG" and tf4h.get("rev_side") == "PULLBACK") or (plan_dir == "SHORT" and tf4h.get("rev_side") == "BOUNCE"))
+    )
+    low_hist_acc = bool(hist_prob and hist_prob.get("sample_n", 0) >= 20 and hist_prob.get("dir_acc", 50) < 45)
 
     if not st.get("big_meat_ok", True) or tp1_pct < 3.5:
         status = "NO_TRADE"
         status_zh = f"⛔ 空间不足不建议做大肉单：真实结构 TP1 仅 +{tp1_pct:.1f}%（< 3.5% 门槛，如实展示不虚标）。"
         conf_zh = "低（空间不足）"
+    elif counter_1d and (has_4h_high_rev or low_hist_acc):
+        status = "NO_TRADE"
+        extra_why = []
+        if has_4h_high_rev:
+            extra_why.append("4h 已现高危反转信号")
+        if low_hist_acc:
+            extra_why.append(f"近45日同类方向胜率仅 {hist_prob['dir_acc']}%")
+        act_zh = "做多追反弹" if plan_dir == "LONG" else "地板追空"
+        status_zh = f"⛔ 现在不做（逆日线高危）：1D 仍处反方向趋势且{'、'.join(extra_why)}，严禁{act_zh}，建议空仓观望或等顺大势破位信号。"
+        conf_zh = "极低（逆日线高危）"
     elif counter_1d:
         status = "WAIT_PULLBACK"
         status_zh = "⚠️ 逆日线大势反弹/反抽：1D 仍处反方向趋势，严禁重仓追单（若参与仅限半仓快进快出）"
         conf_zh = "低（逆日线）"
+    elif has_4h_high_rev:
+        status = "WAIT_PULLBACK"
+        if plan_dir == "SHORT":
+            status_zh = "⏳ 4h 已现高危反弹信号：切勿地板追空，等反抽受阻确认再空更稳"
+        else:
+            status_zh = "⏳ 4h 已现高危见顶回落信号：切勿追高，等 15m/1h 缩量回踩企稳再接更稳"
+        conf_zh = "中（4h 见顶/底预警）"
     elif has_1h_exhaust:
         status = "WAIT_PULLBACK"
         if plan_dir == "SHORT":
@@ -2014,7 +2100,7 @@ def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
 
     volume_profile = _compute_volume_profile(bars_5m, bars_1d, orderbook_lv3=orderbook_lv3)
     squeeze = _detect_squeeze_coil(bars_15m, bars_5m, tfs)
-    conflict_zh = _build_conflict_synthesis(price, tfs, stops)
+    conflict_zh = _build_conflict_synthesis(price, tfs, stops, ctx=ctx)
     trade_plan = _build_mtf_trade_plan(
         price, tfs, bars_1h, bars_1d, stops, volume_profile, equity=equity, risk_pct=risk_pct
     )
