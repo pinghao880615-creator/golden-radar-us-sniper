@@ -116,9 +116,13 @@ def _moomoo_cli_ready():
     return True, cli, tok
 
 
-def _run_moomoo_cli(args, timeout=12):
-    global _CLI_FAIL_UNTIL, _CLI_LAST_ERR
-    if time.time() < _CLI_FAIL_UNTIL:
+_CLI_SEM = threading.Semaphore(2)
+_CLI_CONSEC_FAILS = 0
+
+
+def _run_moomoo_cli(args, timeout=18, trip_breaker=True):
+    global _CLI_FAIL_UNTIL, _CLI_LAST_ERR, _CLI_CONSEC_FAILS
+    if trip_breaker and time.time() < _CLI_FAIL_UNTIL:
         return None
     ready, cli, tok = _moomoo_cli_ready()
     if not ready:
@@ -126,29 +130,41 @@ def _run_moomoo_cli(args, timeout=12):
     cmd = [cli, "--token-file", tok] + list(args) + ["--format", "json"]
     env = os.environ.copy()
     env["HOME"] = os.path.dirname(os.path.dirname(tok)) if tok.endswith("/.moomoo/token.json") else BASE_DIR
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
-        if proc.returncode != 0:
-            err_msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:240]
-            _CLI_LAST_ERR = err_msg
-            print(f"[Moomoo CLI] cmd={args[:3]} failed: {err_msg}")
-            if any(k in err_msg.lower() for k in ("unauth", "expired", "sign in", "login", "token")):
-                _CLI_FAIL_UNTIL = time.time() + 60.0
+    with _CLI_SEM:
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+            if proc.returncode != 0:
+                err_msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:240]
+                _CLI_LAST_ERR = err_msg
+                print(f"[Moomoo CLI] cmd={args[:3]} failed: {err_msg}")
+                if trip_breaker:
+                    _CLI_CONSEC_FAILS += 1
+                    low = err_msg.lower()
+                    if any(k in low for k in ("expired", "sign in", "login", "invalid_token")) and _CLI_CONSEC_FAILS >= 2:
+                        _CLI_FAIL_UNTIL = time.time() + 45.0
+                return None
+            out = (proc.stdout or "").strip()
+            if not out:
+                return None
+            # Find JSON start in case CLI prints a warning line before JSON
+            idx_obj = out.find("{")
+            idx_arr = out.find("[")
+            starts = [i for i in (idx_obj, idx_arr) if i >= 0]
+            if not starts:
+                return None
+            parsed = json.loads(out[min(starts):])
+            if trip_breaker:
+                _CLI_CONSEC_FAILS = 0
+                _CLI_FAIL_UNTIL = 0.0
+            return parsed
+        except Exception as e:
+            _CLI_LAST_ERR = str(e)[:180]
+            print(f"[Moomoo CLI] cmd={args[:3]} exception: {_CLI_LAST_ERR}")
+            if trip_breaker:
+                _CLI_CONSEC_FAILS += 1
+                if _CLI_CONSEC_FAILS >= 3:
+                    _CLI_FAIL_UNTIL = time.time() + 20.0
             return None
-        out = (proc.stdout or "").strip()
-        if not out:
-            return None
-        # Find JSON start in case CLI prints a warning line before JSON
-        idx_obj = out.find("{")
-        idx_arr = out.find("[")
-        starts = [i for i in (idx_obj, idx_arr) if i >= 0]
-        if not starts:
-            return None
-        return json.loads(out[min(starts):])
-    except Exception as e:
-        _CLI_LAST_ERR = str(e)[:180]
-        _CLI_FAIL_UNTIL = time.time() + 30.0
-        return None
 
 
 def _tcp_reachable(host, port, timeout=1.0):
@@ -490,7 +506,7 @@ def _fetch_moomoo_cli_orderbook(symbol):
     ready, _, _ = _moomoo_cli_ready()
     if not ready or symbol in _YAHOO_ONLY_SYMBOLS or symbol.startswith("^"):
         return None
-    raw = _run_moomoo_cli(["order-book", _to_moomoo_code(symbol), "--num", "10"], timeout=8)
+    raw = _run_moomoo_cli(["order-book", _to_moomoo_code(symbol), "--num", "10"], timeout=10, trip_breaker=False)
     if raw is None:
         return None
     # Unwrap list or nested data / order_book containers
