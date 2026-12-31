@@ -10,8 +10,10 @@
 """
 import concurrent.futures
 import datetime
+import http.cookiejar
 import json
 import math
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -21,6 +23,11 @@ try:
     import market_data_provider
 except ImportError:
     market_data_provider = None
+
+try:
+    import skill_engines
+except ImportError:
+    skill_engines = None
 
 ET = ZoneInfo("America/New_York")
 MYT = ZoneInfo("Asia/Kuala_Lumpur")
@@ -1603,7 +1610,9 @@ def _compute_causal_first_hit_prob(bars_1h, direction, sl_pct, tp1_pct, tp2_pct,
     }
 
 
-def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equity=50000.0, risk_pct=1.0):
+def _build_mtf_trade_plan(
+    price, tfs, bars_1h, bars_1d, stops, vol_profile, equity=50000.0, risk_pct=1.0, stage_info=None, chip_info=None
+):
     """
     🎯 交易计划（方向看 4h/1h，入场看 15m）+ 4 项硬检核 ✅/❌ + 中间阻力路障预警 + 口径 C+ 呼吸止损 + 真实历史先到概率。
     坚持零虚标原则：不满足条件敢直接给「⛔ 现在不做」，真实空间 < 3.5% 如实提示不画饼！
@@ -1735,10 +1744,29 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
     # Real causal 3-5D first-hit probability on 1h history (matched to swing SL & TP1!)
     hist_prob = _compute_causal_first_hit_prob(bars_1h, plan_dir, sl_pct, tp1_pct, tp2_pct, horizon_bars=32)
 
-    # Account sizing (halve risk automatically if counter-1D weak bounce!)
-    eff_risk_pct = round(float(risk_pct) * (0.5 if counter_1d else 1.0), 2)
+    # Account sizing: enforce forced 0.5x half-position on Stage 4 counter-trend LONG or counter-1D/Stage-2 SHORT!
+    stage_code = (stage_info or {}).get("stage")
+    stage4_counter_long = bool(plan_dir == "LONG" and stage_code == "STAGE_4")
+    stage2_counter_short = bool(plan_dir == "SHORT" and stage_code == "STAGE_2")
+    is_counter_macro = bool(counter_1d or stage4_counter_long or stage2_counter_short)
+
+    eff_risk_pct = round(float(risk_pct) * (0.5 if is_counter_macro else 1.0), 2)
     risk_usd = round(float(equity) * (eff_risk_pct / 100.0), 0)
     qty = int(math.floor(risk_usd / max(0.01, r_val)))
+
+    stage4_half_note = None
+    if stage4_counter_long:
+        stage4_half_note = "🚨 Stage 4 逆势强制半仓 (0.5×)：最长持有 ≤ 5 个交易日，冲到 1.5R–2R 分批清仓、绝不留长尾仓！"
+    elif stage2_counter_short:
+        stage4_half_note = "🚨 Stage 2 逆势短空强制半仓 (0.5×)：快进快出，止损绝不扛单！"
+
+    chip_warnings = []
+    if isinstance(chip_info, dict):
+        si_v = chip_info.get("si_pct")
+        dtc_v = chip_info.get("dtc")
+        if plan_dir == "SHORT" and si_v is not None and si_v >= 25.0:
+            dtc_s = f" · DTC {dtc_v:.1f}天" if dtc_v else ""
+            chip_warnings.append(f"⚠️ 高空头比例（SI% {si_v:.1f}%{dtc_s}），严防空头踩踏轧空，切忌地板追空！")
 
     has_1h_exhaust = (plan_dir == "LONG" and (tf1h.get("td_sell", 0) >= 8 or tf1h.get("sk", 50) >= 85 or tf1h.get("has_reversal_sign"))) or (
         plan_dir == "SHORT" and (tf1h.get("td_buy", 0) >= 8 or tf1h.get("sk", 50) <= 15 or tf1h.get("has_reversal_sign"))
@@ -1753,7 +1781,7 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
         status = "NO_TRADE"
         status_zh = f"⛔ 空间不足不建议做大肉单：真实结构 TP1 仅 +{tp1_pct:.1f}%（< 3.5% 门槛，如实展示不虚标）。"
         conf_zh = "低（空间不足）"
-    elif counter_1d and (has_4h_high_rev or low_hist_acc):
+    elif is_counter_macro and (has_4h_high_rev or low_hist_acc):
         status = "NO_TRADE"
         extra_why = []
         if has_4h_high_rev:
@@ -1761,11 +1789,16 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
         if low_hist_acc:
             extra_why.append(f"近45日同类方向胜率仅 {hist_prob['dir_acc']}%")
         act_zh = "做多追反弹" if plan_dir == "LONG" else "地板追空"
-        status_zh = f"⛔ 现在不做（逆日线高危）：1D 仍处反方向趋势且{'、'.join(extra_why)}，严禁{act_zh}，建议空仓观望或等顺大势破位信号。"
-        conf_zh = "极低（逆日线高危）"
+        macro_lbl = "Stage 4 大空头" if stage4_counter_long else ("Stage 2 大多头" if stage2_counter_short else "1D 反方向趋势")
+        status_zh = f"⛔ 现在不做（逆大势高危）：仍处 {macro_lbl} 且{'、'.join(extra_why)}，严禁{act_zh}，建议空仓观望或等顺大势破位信号。"
+        conf_zh = "极低（逆大势高危）"
+    elif stage4_counter_long:
+        status = "WAIT_PULLBACK"
+        status_zh = "⚠️ Stage 4 逆势反抽（强制半仓 0.5×）：仅限快进快出 ≤ 5 交易日，到 1.5R–2R 分批清仓不留长尾"
+        conf_zh = "低（Stage 4 逆势半仓）"
     elif counter_1d:
         status = "WAIT_PULLBACK"
-        status_zh = "⚠️ 逆日线大势反弹/反抽：1D 仍处反方向趋势，严禁重仓追单（若参与仅限半仓快进快出）"
+        status_zh = "⚠️ 逆日线大势反弹/反抽（强制半仓 0.5×）：1D 仍处反方向趋势，严禁重仓追单"
         conf_zh = "低（逆日线）"
     elif has_4h_high_rev:
         status = "WAIT_PULLBACK"
@@ -1813,7 +1846,10 @@ def _build_mtf_trade_plan(price, tfs, bars_1h, bars_1d, stops, vol_profile, equi
         "tp2_pct": tp2_pct,
         "tp2_rr": tp2_rr,
         "big_meat_ok": bool(st.get("big_meat_ok", True) and tp1_pct >= 3.5),
-        "counter_1d": counter_1d,
+        "counter_1d": is_counter_macro,
+        "stage4_counter_long": stage4_counter_long,
+        "stage4_half_note": stage4_half_note,
+        "chip_warnings": chip_warnings,
         "obstacle_zh": obstacle_zh,
         "hist_prob": hist_prob,
         "qty": qty,
@@ -1919,19 +1955,327 @@ def _detect_squeeze_coil(bars_15m, bars_5m, tfs):
     }
 
 
+# ================= Options Wall / Max Pain / DTE / Short Interest (SI%) + Stage 4 =================
+_YAHOO_CRUMB_LOCK = threading.Lock()
+_YAHOO_OPENER = None
+_YAHOO_CRUMB = ""
+_YAHOO_CRUMB_TS = 0.0
+_CHIP_CACHE = {}  # sym -> (ts, dict)
+_CHIP_CACHE_LOCK = threading.Lock()
+
+
+def _get_yahoo_crumb_cached(force_refresh=False):
+    """Thread-safe 30-minute cached Yahoo Finance cookie opener + crumb."""
+    global _YAHOO_OPENER, _YAHOO_CRUMB, _YAHOO_CRUMB_TS
+    now = time.time()
+    with _YAHOO_CRUMB_LOCK:
+        if not force_refresh and _YAHOO_OPENER is not None and _YAHOO_CRUMB and (now - _YAHOO_CRUMB_TS) < 1800.0:
+            return _YAHOO_OPENER, _YAHOO_CRUMB
+        cj = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        opener.addheaders = [("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")]
+        crumb = ""
+        try:
+            try:
+                opener.open("https://fc.yahoo.com", timeout=5)
+            except Exception:
+                pass
+            crumb = opener.open("https://query1.finance.yahoo.com/v1/test/getcrumb", timeout=5).read().decode().strip()
+        except Exception:
+            crumb = ""
+        _YAHOO_OPENER = opener
+        _YAHOO_CRUMB = crumb
+        _YAHOO_CRUMB_TS = now
+        return opener, crumb
+
+
+def fetch_options_and_short_chips(symbol, spot=None, ttl_sec=900):
+    """
+    Fetch real-time Options Call/Put Wall, Max Pain, DTE, Short Interest (SI%), DTC & Beta
+    via Yahoo Finance v7/options + v10/quoteSummary (zero API key, 15-min per-symbol cache).
+    """
+    sym = str(symbol or "").strip().upper()
+    if not sym or sym.startswith("^") or "=" in sym:
+        return {}
+    now = time.time()
+    with _CHIP_CACHE_LOCK:
+        cached = _CHIP_CACHE.get(sym)
+        if cached and (now - cached[0]) < ttl_sec:
+            return dict(cached[1])
+
+    opener, crumb = _get_yahoo_crumb_cached()
+    if not crumb or opener is None:
+        return {}
+
+    out = {
+        "expiry": None,
+        "dte": None,
+        "call_wall": None,
+        "put_wall": None,
+        "max_pain": None,
+        "pc_oi_ratio": None,
+        "net_gex_m": None,
+        "si_pct": None,
+        "dtc": None,
+        "beta": None,
+    }
+
+    # 1. Options chain: Call Wall / Put Wall / Max Pain / DTE
+    try:
+        opt_url = f"https://query1.finance.yahoo.com/v7/finance/options/{urllib.parse.quote(sym)}?crumb={urllib.parse.quote(crumb)}"
+        raw_opt = json.loads(opener.open(opt_url, timeout=6).read().decode())
+        res_list = (raw_opt.get("optionChain") or {}).get("result") or []
+        if res_list and res_list[0].get("options"):
+            q_spot = float(((res_list[0].get("quote") or {}).get("regularMarketPrice")) or 0)
+            ref_spot = float(spot or q_spot or 0)
+            opt_blk = res_list[0]["options"][0]
+            exp_ts = opt_blk.get("expirationDate") or 0
+            calls = opt_blk.get("calls") or []
+            puts = opt_blk.get("puts") or []
+            if exp_ts:
+                exp_dt_obj = datetime.datetime.fromtimestamp(exp_ts, tz=datetime.timezone.utc).date()
+                today_et = datetime.datetime.now(tz=ET).date()
+                out["expiry"] = exp_dt_obj.strftime("%Y-%m-%d")
+                out["dte"] = max(0, (exp_dt_obj - today_et).days)
+            if ref_spot > 0 and (calls or puts):
+                lo_s, hi_s = ref_spot * 0.70, ref_spot * 1.30
+                c_oi = {}
+                p_oi = {}
+                tot_c = tot_p = 0
+                for c in calls:
+                    k = float(c.get("strike") or 0)
+                    oi = int(c.get("openInterest") or 0)
+                    if k > 0:
+                        tot_c += oi
+                        if lo_s <= k <= hi_s:
+                            c_oi[k] = c_oi.get(k, 0) + oi
+                for p in puts:
+                    k = float(p.get("strike") or 0)
+                    oi = int(p.get("openInterest") or 0)
+                    if k > 0:
+                        tot_p += oi
+                        if lo_s <= k <= hi_s:
+                            p_oi[k] = p_oi.get(k, 0) + oi
+                above_c = [(k, oi) for k, oi in c_oi.items() if k >= ref_spot * 0.98 and oi > 0]
+                below_p = [(k, oi) for k, oi in p_oi.items() if k <= ref_spot * 1.02 and oi > 0]
+                if above_c:
+                    out["call_wall"] = round(max(above_c, key=lambda x: x[1])[0], 2)
+                if below_p:
+                    out["put_wall"] = round(max(below_p, key=lambda x: x[1])[0], 2)
+                strikes = sorted(set(c_oi.keys()) | set(p_oi.keys()))
+                if strikes:
+                    best_pain = float("inf")
+                    mp = None
+                    for tk in strikes:
+                        pain = sum(oi * max(0.0, tk - k) for k, oi in c_oi.items()) + sum(
+                            oi * max(0.0, k - tk) for k, oi in p_oi.items()
+                        )
+                        if pain < best_pain:
+                            best_pain = pain
+                            mp = tk
+                    if mp is not None:
+                        out["max_pain"] = round(mp, 2)
+                out["pc_oi_ratio"] = round(tot_p / max(tot_c, 1), 2)
+    except Exception:
+        pass
+
+    # 2. Short Interest (SI%), Days to Cover (DTC) & Beta via defaultKeyStatistics
+    try:
+        ks_url = (
+            f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(sym)}"
+            f"?modules=defaultKeyStatistics&crumb={urllib.parse.quote(crumb)}"
+        )
+        raw_ks = json.loads(opener.open(ks_url, timeout=6).read().decode())
+        ks_res = (raw_ks.get("quoteSummary") or {}).get("result") or []
+        if ks_res:
+            ks = ks_res[0].get("defaultKeyStatistics") or {}
+            si_raw = (ks.get("shortPercentOfFloat") or {}).get("raw")
+            dtc_raw = (ks.get("shortRatio") or {}).get("raw")
+            beta_raw = (ks.get("beta") or {}).get("raw")
+            if si_raw is not None and 0 <= float(si_raw) <= 3.0:
+                out["si_pct"] = round(float(si_raw) * 100.0, 1)
+            if dtc_raw is not None and float(dtc_raw) >= 0:
+                out["dtc"] = round(float(dtc_raw), 1)
+            if beta_raw is not None:
+                out["beta"] = round(float(beta_raw), 2)
+    except Exception:
+        pass
+
+    with _CHIP_CACHE_LOCK:
+        _CHIP_CACHE[sym] = (now, dict(out))
+    return out
+
+
+def _enrich_chip_with_spot(chip_raw, price):
+    """Overlay live spot price onto cached options/short chip data to compute real-time breakout & pin flags."""
+    c = dict(chip_raw or {})
+    cw = c.get("call_wall")
+    pw = c.get("put_wall")
+    mp = c.get("max_pain")
+    dte = c.get("dte")
+    si = c.get("si_pct")
+    dtc = c.get("dtc")
+
+    wall_state = ""
+    if price and price > 0:
+        if cw and price > cw * 1.001:
+            wall_state = f"⚡ 已站上 Call 墙 ${cw:.2f}（防做市商买股逼空）"
+        elif pw and price < pw * 0.999:
+            wall_state = f"🔴 已跌破 Put 墙 ${pw:.2f}（防做市商砸盘加速）"
+        elif cw and abs(cw - price) / price <= 0.015:
+            wall_state = f"⚠️ 紧贴 Call 墙阻力 ${cw:.2f}"
+        elif pw and abs(price - pw) / price <= 0.015:
+            wall_state = f"🛡️ 贴近 Put 墙支撑 ${pw:.2f}"
+
+    pin_note = None
+    if dte is not None and dte <= 2 and mp and price and price > 0:
+        dist_mp = abs(price - mp) / price
+        if dist_mp <= 0.08:
+            pin_note = f"⚠️ 临近到期(DTE={dte}天)，现价距 Max Pain ${mp:.2f} 较近，防到期钉住震荡、冲高及时锁利"
+
+    squeeze_tag = None
+    if si is not None:
+        if si >= 25.0 and (dtc is not None and dtc >= 5.0):
+            squeeze_tag = "🔥 高危逼空火药桶（禁放量追空）"
+        elif si >= 20.0:
+            squeeze_tag = "⚡ 空头扎堆（放量转强禁追空）"
+        else:
+            squeeze_tag = "正常"
+
+    c["wall_state_note"] = wall_state
+    c["pin_risk_note"] = pin_note
+    c["squeeze_tag"] = squeeze_tag
+    c["has_any"] = any(c.get(k) is not None for k in ("call_wall", "put_wall", "max_pain", "si_pct"))
+    return c
+
+
+def _compute_weinstein_stage(price, bars_1d, tfs):
+    """
+    Weinstein 4-Stage Macro Regime (50MA vs 150MA):
+      - STAGE_2: 50MA > 150MA & price >= 50MA -> 多头主升期（顺多正常仓）
+      - STAGE_4: 50MA < 150MA & price <= 150MA -> 大空头主跌期（逆势做多强制半仓 0.5× · ≤5日 · 不留长尾）
+      - STAGE_3: 50MA >= 150MA & price < 50MA -> 高位震荡/派发
+      - STAGE_1: 筑底修复过渡期
+    """
+    tf1d = tfs.get("1D") or {}
+    m50 = tf1d.get("ma50")
+    m150 = tf1d.get("ma150")
+    e20 = tf1d.get("ema20")
+    if m50 is None and bars_1d and len(bars_1d) >= 50:
+        m50 = round(sum(b["c"] for b in bars_1d[-50:]) / 50.0, 2)
+    if m150 is None and bars_1d and len(bars_1d) >= 150:
+        m150 = round(sum(b["c"] for b in bars_1d[-150:]) / 150.0, 2)
+
+    if m50 is not None and m150 is not None:
+        if m50 > m150 and price >= m50 * 0.985:
+            stage, zh = "STAGE_2", "📈 Stage 2 多头主升"
+        elif m50 < m150 and price <= m150 * 1.02:
+            stage, zh = "STAGE_4", "📉 Stage 4 大空头主跌"
+        elif m50 >= m150 and price < m50 * 0.985:
+            stage, zh = "STAGE_3", "🟡 Stage 3 高位震荡/派发"
+        else:
+            stage, zh = "STAGE_1", "🟡 Stage 1 筑底修复"
+        ma_str = f"50MA ${m50:.2f} / 150MA ${m150:.2f}"
+    elif m50 is not None:
+        if price >= m50 and (e20 is None or e20 >= m50):
+            stage, zh = "STAGE_2", "📈 Stage 2 偏多主升"
+        elif price < m50 * 0.96 and (e20 is None or e20 < m50):
+            stage, zh = "STAGE_4", "📉 Stage 4 空头主跌"
+        else:
+            stage, zh = "STAGE_1", "🟡 Stage 1 筑底观察"
+        ma_str = f"50MA ${m50:.2f} (上市未满150日)"
+    else:
+        stage, zh = "STAGE_1", "🟡 阶段数据不足"
+        ma_str = ""
+
+    return {
+        "stage": stage,
+        "stage_zh": zh,
+        "ma50": m50,
+        "ma150": m150,
+        "ma_str": ma_str,
+        "stage4_rule_zh": "🚨 逆势做多强制半仓 0.5× · 最长≤5日 · 1.5R–2R清仓不留长尾" if stage == "STAGE_4" else "",
+    }
+
+
+def _build_plain_verdict(sym, price, tfs, stage_info, chip_info, trade_plan, squeeze=None):
+    """Build ONE crystal-clear, stock-specific plain-Chinese summary sentence at the bottom of every query."""
+    st_code = (stage_info or {}).get("stage", "STAGE_1")
+    tp_status = (trade_plan or {}).get("status", "NO_TRADE")
+    tp_dir = (trade_plan or {}).get("direction", "NONE")
+    cw = (chip_info or {}).get("call_wall")
+    pw = (chip_info or {}).get("put_wall")
+    mp = (chip_info or {}).get("max_pain")
+    dte = (chip_info or {}).get("dte")
+    si = (chip_info or {}).get("si_pct")
+    dtc = (chip_info or {}).get("dtc")
+    tf1h = tfs.get("1h") or {}
+    h1_inv = tf1h.get("inval_price")
+    sl_p = (trade_plan or {}).get("sl") or h1_inv
+
+    stage_txt = {
+        "STAGE_2": "Stage 2 多头主升",
+        "STAGE_4": "Stage 4 大空头",
+        "STAGE_3": "Stage 3 高位震荡",
+        "STAGE_1": "Stage 1 筑底修复",
+    }.get(st_code, "震荡期")
+
+    chip_bits = []
+    if si is not None and si >= 20.0:
+        chip_bits.append(f"空头扎堆(SI {si:.1f}%" + (f"/DTC {dtc:.1f}天" if dtc else "") + ")")
+    if cw and price > cw * 1.001:
+        chip_bits.append(f"已站上 ${cw:.2f} Call墙")
+    elif pw and price < pw * 0.999:
+        chip_bits.append(f"已跌破 ${pw:.2f} Put墙")
+    elif cw and tp_dir == "LONG":
+        chip_bits.append(f"上方 ${cw:.2f} Call墙压制")
+    elif pw and tp_dir == "SHORT":
+        chip_bits.append(f"下方 ${pw:.2f} Put墙支撑")
+    if dte is not None and dte <= 2 and mp:
+        chip_bits.append(f"临近到期(DTE={dte}天·Max Pain ${mp:.2f})")
+    chip_str = ("，叠加" + "、".join(chip_bits[:2])) if chip_bits else ""
+
+    if tp_status == "NO_TRADE":
+        if "逆大势高危" in (trade_plan or {}).get("status_zh", "") or "逆日线高危" in (trade_plan or {}).get("status_zh", ""):
+            key_p = f"跌破 ${h1_inv:.2f} 确认转空" if (tp_dir == "LONG" and h1_inv) else "大周期走顺"
+            return f"{sym} 处在 {stage_txt}{chip_str}，目前属于高危逆势反抽/低胜率陷阱，现在别乱追，耐心空仓等{key_p}再看。"
+        if "空间不足" in (trade_plan or {}).get("status_zh", ""):
+            return f"{sym} 处在 {stage_txt}{chip_str}，但当前真实结构空间不够吃大肉（TP1 < 3.5%），宁缺毋滥先观望。"
+        return f"{sym} 处在 {stage_txt}{chip_str}，眼下大小周期还在打架没走顺，最容易左右挨耳光，先管住手空仓等 1h/15m 同向共振再动。"
+
+    if tp_dir == "LONG":
+        if st_code == "STAGE_4":
+            sl_s = f"严守 ${sl_p:.2f} 止损" if sl_p else "带好硬止损"
+            return f"{sym} 大趋势还在 {stage_txt}{chip_str}，属于逆势逼空反抽；千万别重仓格局，等 15m 站稳只用强制半仓快打，{sl_s}，冲到 1.5R–2R 就分批落袋！"
+        if tp_status == "READY":
+            sl_s = f"止损放 ${sl_p:.2f}" if sl_p else "守好硬止损"
+            return f"{sym} 处于 {stage_txt} 且多周期已共振就绪{chip_str}，可顺势按口径 C+ 计划做多，{sl_s}，到 TP1 先锁 40% 再搏波段。"
+        return f"{sym} 处于 {stage_txt} 且中大周期偏多{chip_str}，但短线还在回调/蓄力中，别急着追高，等 15m 缩量回踩企稳或放量突破再顺势接多更稳。"
+
+    # SHORT
+    if st_code == "STAGE_2":
+        return f"{sym} 大趋势仍在 {stage_txt}{chip_str}，现在做空属于逆势短空，若参与必须强制半仓快进快出，站回 ${sl_p:.2f} 立刻认错离场。"
+    if si is not None and si >= 25.0:
+        return f"{sym} 虽在 {stage_txt} 偏空{chip_str}，但空头比例极高极易触发暴力反弹，切忌地板追空，只等缩量反抽阻力受阻收阴再轻仓空、严守 ${sl_p:.2f}。"
+    if tp_status == "READY":
+        return f"{sym} 处于 {stage_txt} 且多周期空头共振就绪{chip_str}，严禁盲目抄底，可顺势按计划做空并严守 ${sl_p:.2f} 止损，到 TP1 先锁 40%。"
+    return f"{sym} 处于 {stage_txt} 偏空{chip_str}，严禁抄底接飞刀，但短线已超卖/还在反抽，等 15m/1h 反抽受阻再顺势做空盈亏比最香。"
+
+
 def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
     """
-    一次性并发拉取 4 个周期源 + 实时报价（含 Moomoo LV3 盘前/盘后/24h夜盘）并合成 7 个周期 (5m/15m/30m/1h/4h/1D/1W)，
-    融合「7周期阶段/波幅/RSI背离/失效位 + 5大冠军策略 + 4维蓄力箱体 + 口径C+交易计划 + 真实历史先到概率 + 盘口量能」。
+    一次性并发拉取 4 个周期源 + 实时报价（含 Moomoo LV3 盘前/盘后/24h夜盘）+ 实时期权墙/MaxPain/DTE/空头SI%，
+    合成 7 周期 (5m–1W) 深度诊断 + 温斯坦 Stage 1–4 + 5大冠军策略 + 4维蓄力箱体 + 口径C+交易计划 + 白话解读。
     """
     sym = str(symbol or "").strip().upper()
     has_live_q = market_data_provider is not None and hasattr(market_data_provider, "fetch_live_quotes")
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
         f_5m = ex.submit(fetch_yahoo_bars, sym, "5d", "5m", True)
         f_1h = ex.submit(fetch_yahoo_bars, sym, "60d", "60m", True)
         f_1d = ex.submit(fetch_yahoo_bars, sym, "1y", "1d", False)
         f_1w = ex.submit(fetch_yahoo_bars, sym, "3y", "1wk", False)
         f_q = ex.submit(market_data_provider.fetch_live_quotes, [sym]) if has_live_q else None
+        f_chip = ex.submit(fetch_options_and_short_chips, sym)
         r_5m, r_1h, r_1d, r_1w = f_5m.result(), f_1h.result(), f_1d.result(), f_1w.result()
         live_q = None
         if f_q is not None:
@@ -1940,6 +2284,10 @@ def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
                 live_q = (q_res.get("quotes") or {}).get(sym)
             except Exception:
                 live_q = None
+        try:
+            chip_raw = f_chip.result() or {}
+        except Exception:
+            chip_raw = {}
 
     bars_5m = r_5m["bars"]
     bars_1h = r_1h["bars"]
@@ -2100,10 +2448,22 @@ def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
 
     volume_profile = _compute_volume_profile(bars_5m, bars_1d, orderbook_lv3=orderbook_lv3)
     squeeze = _detect_squeeze_coil(bars_15m, bars_5m, tfs)
+    chip_info = _enrich_chip_with_spot(chip_raw, price)
+    stage_info = _compute_weinstein_stage(price, bars_1d, tfs)
     conflict_zh = _build_conflict_synthesis(price, tfs, stops, ctx=ctx)
     trade_plan = _build_mtf_trade_plan(
-        price, tfs, bars_1h, bars_1d, stops, volume_profile, equity=equity, risk_pct=risk_pct
+        price,
+        tfs,
+        bars_1h,
+        bars_1d,
+        stops,
+        volume_profile,
+        equity=equity,
+        risk_pct=risk_pct,
+        stage_info=stage_info,
+        chip_info=chip_info,
     )
+    plain_verdict_zh = _build_plain_verdict(sym, price, tfs, stage_info, chip_info, trade_plan, squeeze=squeeze)
 
     return {
         "symbol": sym,
@@ -2134,8 +2494,11 @@ def analyze_symbol_mtf(symbol, daily_bias=None, equity=50000.0, risk_pct=1.0):
         "pred_zh": pred_zh,
         "verdict_zh": verdict_zh,
         "conflict_zh": conflict_zh,
+        "plain_verdict_zh": plain_verdict_zh,
         "volume_profile": volume_profile,
         "squeeze": squeeze,
+        "chips": chip_info,
+        "stage_info": stage_info,
         "trade_plan": trade_plan,
         "tfs": tfs,
         "stops": stops,
@@ -2172,8 +2535,8 @@ def scan_mtf_batch(symbols, picks_map=None, max_workers=6):
 def format_mtf_telegram(res, pos=None):
     """
     把 7 周期深度结构诊断（阶段/波幅/EMA乖离/RSI背离/吞没/独立失效位）+ 大小周期冲突拆解
-    + 同时段量能与10档盘口 + 4维蓄力箱体 + 4项硬检核口径C+交易计划（含阻力路障与真实历史先到概率）
-    + 黄金雷达/5大冠军策略/持仓防轧空监控 融合成手机一眼看懂的 Telegram HTML 报告。
+    + 同时段量能与10档盘口 + 4维蓄力箱体 + 期权墙/MaxPain/DTE/空头SI%/Stage 4强制半仓
+    + 4项硬检核口径C+交易计划 + 一句白话解读 + 3句话实战口诀 融合成手机一眼看懂的 Telegram HTML 报告。
     """
     if not res or res.get("error"):
         return f"⚠️ 无法诊断 <b>{res.get('symbol', '?')}</b>：{res.get('error', '无数据')}"
@@ -2186,6 +2549,8 @@ def format_mtf_telegram(res, pos=None):
     av = ch.get("avwap") or {}
     vp = res.get("volume_profile") or {}
     sq = res.get("squeeze") or {}
+    chips = res.get("chips") or {}
+    stg = res.get("stage_info") or {}
     tp = res.get("trade_plan") or {}
     s_rev = res["reversals"]["for_short"]
     l_rev = res["reversals"]["for_long"]
@@ -2258,7 +2623,33 @@ def format_mtf_telegram(res, pos=None):
         setup_s = f" · <b>{' | '.join(ch['setups'][:2])}</b>" if ch.get("setups") else ""
         vol_lines.append(f"• 🏆 冠军维度: ADR <code>{ch.get('adr20_pct', 0)}%</code> | {ch.get('kell_zh', '-')}{setup_s}")
 
-    # Trade Plan block (4-check gate + Caliber C+ + Obstacle + Real 3-5D Causal First-Hit Prob)
+    # Options Wall / Max Pain / DTE / Short Interest SI% / Weinstein Stage 4 block
+    chip_lines = []
+    if chips.get("call_wall") or chips.get("put_wall") or chips.get("max_pain"):
+        cw_s = f"${chips['call_wall']:.2f}" if chips.get("call_wall") else "-"
+        pw_s = f"${chips['put_wall']:.2f}" if chips.get("put_wall") else "-"
+        mp_s = f"${chips['max_pain']:.2f}" if chips.get("max_pain") else "-"
+        dte_s = f" · DTE <b>{chips['dte']}天</b>" if chips.get("dte") is not None else ""
+        exp_s = f" ({chips['expiry']})" if chips.get("expiry") else ""
+        chip_lines.append(f"• 期权墙: Call <code>{cw_s}</code> / Put <code>{pw_s}</code> / Max Pain <code>{mp_s}</code>{dte_s}{exp_s}")
+        if chips.get("wall_state_note"):
+            chip_lines.append(f"  {chips['wall_state_note']}")
+        if chips.get("pin_risk_note"):
+            chip_lines.append(f"  {chips['pin_risk_note']}")
+    if chips.get("si_pct") is not None or chips.get("dtc") is not None:
+        si_s = f"<code>{chips['si_pct']:.1f}%</code>" if chips.get("si_pct") is not None else "N/A"
+        dtc_s = f" · DTC <code>{chips['dtc']:.1f}天</code>" if chips.get("dtc") is not None else ""
+        beta_s = f" · Beta <code>{chips['beta']:.2f}</code>" if chips.get("beta") is not None else ""
+        sq_tag = f" · <b>{chips['squeeze_tag']}</b>" if chips.get("squeeze_tag") and chips["squeeze_tag"] != "正常" else ""
+        chip_lines.append(f"• 空头筹码: SI% {si_s}{dtc_s}{beta_s}{sq_tag}")
+    if stg.get("stage_zh"):
+        ma_s = f"（{stg['ma_str']}）" if stg.get("ma_str") else ""
+        chip_lines.append(f"• 温斯坦阶段: <b>{stg['stage_zh']}</b>{ma_s}")
+        if stg.get("stage4_rule_zh"):
+            chip_lines.append(f"  <b>{stg['stage4_rule_zh']}</b>")
+    chip_block = ("\n\n🧱 <b>期权筹码与阶段（Call/Put墙 · DTE · SI% · Stage）</b>\n" + "\n".join(chip_lines)) if chip_lines else ""
+
+    # Trade Plan block (4-check gate + Stage 4 Forced Half-Pos + Caliber C+ + Obstacle + Real 3-5D Causal First-Hit Prob)
     checks_str = " ".join(f"{'✅' if c['ok'] else '❌'}{c['label']}" for c in (tp.get("checks") or []))
     plan_lines = [f"<b>{tp.get('status_zh', '⛔ 观望')}</b>"]
     if checks_str:
@@ -2278,6 +2669,10 @@ def format_mtf_telegram(res, pos=None):
             )
             plan_lines.append(f"• TP2 <code>${tp['tp2']:.2f}</code>（+{tp['tp2_pct']:.1f}% · {tp['tp2_rr']}R）{p2_prob}")
             plan_lines.append(f"• 建议股数 <b>{tp['qty']} 股</b>（资金 ${tp['equity']:,.0f} × {tp['risk_pct']:.1f}% 风险）")
+            if tp.get("stage4_half_note"):
+                plan_lines.append(f"• <b>{tp['stage4_half_note']}</b>")
+            for cw_warn in (tp.get("chip_warnings") or []):
+                plan_lines.append(f"• {cw_warn}")
             if tp.get("obstacle_zh"):
                 plan_lines.append(f"• ⚠️ {tp['obstacle_zh']}")
             if hp:
@@ -2290,6 +2685,15 @@ def format_mtf_telegram(res, pos=None):
         header_extra.append(f"VWAP <code>${res['vwap']:.2f}</code>")
     extra_line = (" | ".join(header_extra) + "\n") if header_extra else ""
 
+    plain_verdict = res.get("plain_verdict_zh") or res.get("conflict_zh") or res.get("verdict_zh") or ""
+    mantra_block = (
+        f"\n\n🗣️ <b>一句白话解读：</b>{plain_verdict}\n\n"
+        f"📌 <b>3 句话实战口诀：</b>\n"
+        f"1. <b>顺大势拿波段，逆大势砍半仓</b>（Stage 2 顺多 / Stage 4 顺空正常仓；Stage 4 抢逼空多一律半仓、≤5天、1.5R–2R清仓）。\n"
+        f"2. <b>破 Call 墙看逼空多，破 Put 墙看加速空</b>（墙没破当阻力/支撑，放量破了反过来当加速开关）。\n"
+        f"3. <b>高空头（SI%&gt;25%）不地板追空，临到期（DTE≤2）不跟 Max Pain 较劲！</b>"
+    )
+
     return (
         f"📊 <b>{sym} 多周期趋势</b> 现价 <code>${px:.2f}</code>（{res['chg_pct']:+.2f}% · {res['session_tag']} {res['last_hm_et']} ET · {src_badge} · {now_myt_hm}）\n"
         f"🏷️ 代号确认：<code>US.{sym}</code> = {cname}{sess_warn}\n"
@@ -2300,8 +2704,10 @@ def format_mtf_telegram(res, pos=None):
         + f"\n\n🧭 <b>综合</b>\n{res.get('conflict_zh') or res.get('verdict_zh', '')}\n"
         f"\n📈 <b>量能与盘口 · 冠军维度</b>\n"
         + "\n".join(vol_lines)
+        + chip_block
         + f"\n\n🎯 <b>交易计划（方向看 4h/1h，入场看 15m · 零虚标）</b>\n"
         + "\n".join(plan_lines)
+        + mantra_block
         + f"\n\n<i>失效位 = 最近摆动高/低点外加 0.2×ATR：收盘越过说明原方向判断已错。仅供参考，不构成投资建议。</i>"
     )
 
