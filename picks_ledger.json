@@ -3391,6 +3391,38 @@
         "max_adverse": 0.0,
         "diagnosis": "等待开盘后首根 15m 实盘 K 线"
       }
+    },
+    {
+      "id": "2026-12-29|CORZ|SHORT",
+      "rec_date": "2026-12-29",
+      "rec_ts": 1798681386,
+      "symbol": "CORZ",
+      "name": "Core Scientific, Inc.",
+      "direction": "SHORT",
+      "sector": "虚拟货币相关",
+      "playbook": "MS3 反抽50MA/EMA20遇阻空 (5%+大波段)",
+      "timeframe": "1D 日线波段",
+      "valid_until": "2027-01-01",
+      "rec_price": 11.38,
+      "trigger": 11.1,
+      "sl": 11.82,
+      "tp1": 10.05,
+      "breathe_sl": 11.28,
+      "lock_trig": 9.84,
+      "lock_sl": 10.92,
+      "tp2": 9.07,
+      "risk_pct": 6.5,
+      "audit": {
+        "status": "WAITING_TRIGGER",
+        "status_zh": "⏳ 有效期内待触发",
+        "triggered": false,
+        "latest_price": 11.38,
+        "cp_pnl": 0.0,
+        "bare_pnl": 0.0,
+        "max_favorable": 0.0,
+        "max_adverse": 0.0,
+        "diagnosis": "等待开盘后首根 15m 实盘 K 线"
+      }
     }
   ],
   "adaptive_weights": {
