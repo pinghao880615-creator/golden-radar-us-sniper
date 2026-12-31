@@ -954,23 +954,83 @@ def is_telegram_configured(bot_token=None, chat_id=None):
     return True
 
 
+_TG_VALID_TAG_RE = re.compile(
+    r"</?(?:b|strong|i|em|u|ins|s|strike|del|code|pre|blockquote)>|<a\s+href=\"[^\"]+\">|</a>",
+    re.IGNORECASE,
+)
+
+
+_TG_BARE_AMP_RE = re.compile(r"&(?!lt;|gt;|amp;|quot;|#\d+;)")
+
+
+def _sanitize_tg_html(text):
+    """Escape stray <, >, and bare & outside valid Telegram HTML tags so sendMessage never fails with HTTP 400."""
+    s = str(text or "")
+    out = []
+    pos = 0
+    for m in _TG_VALID_TAG_RE.finditer(s):
+        chunk = s[pos : m.start()]
+        if chunk:
+            chunk = _TG_BARE_AMP_RE.sub("&amp;", chunk)
+            out.append(chunk.replace("<", "&lt;").replace(">", "&gt;"))
+        out.append(m.group(0))
+        pos = m.end()
+    tail = s[pos:]
+    if tail:
+        tail = _TG_BARE_AMP_RE.sub("&amp;", tail)
+        out.append(tail.replace("<", "&lt;").replace(">", "&gt;"))
+    return "".join(out)
+
+
+def _split_tg_chunks(text, max_len=3900):
+    if len(text) <= max_len:
+        return [text]
+    chunks = []
+    cur = []
+    cur_len = 0
+    for para in text.split("\n\n"):
+        add_len = len(para) + (2 if cur else 0)
+        if cur and cur_len + add_len > max_len:
+            chunks.append("\n\n".join(cur))
+            cur = [para]
+            cur_len = len(para)
+        else:
+            cur.append(para)
+            cur_len += add_len
+    if cur:
+        chunks.append("\n\n".join(cur))
+    return chunks
+
+
 def send_telegram(text, bot_token=None, chat_id=None):
     token = (bot_token or os.environ.get("TG_BOT_TOKEN") or "").strip()
     cid = str(chat_id or os.environ.get("TG_CHAT_ID") or "").strip()
     print("\a" + text + "\n" + "-" * 45)
     if not is_telegram_configured(token, cid):
         return False
-    try:
-        _tg_request(token, "sendMessage", payload={
-            "chat_id": cid,
-            "text": text,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        }, timeout=8)
-        return True
-    except Exception as e:
-        print(f"[Telegram] 发送失败: {e}")
-        return False
+    safe_html = _sanitize_tg_html(text)
+    all_ok = True
+    for chunk in _split_tg_chunks(safe_html, max_len=3900):
+        try:
+            _tg_request(token, "sendMessage", payload={
+                "chat_id": cid,
+                "text": chunk,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            }, timeout=10)
+        except Exception as e:
+            print(f"[Telegram] HTML发送失败 ({e})，自动降级纯文本重试...")
+            try:
+                plain = html.unescape(_TG_VALID_TAG_RE.sub("", chunk))[:4000]
+                _tg_request(token, "sendMessage", payload={
+                    "chat_id": cid,
+                    "text": plain,
+                    "disable_web_page_preview": True,
+                }, timeout=10)
+            except Exception as e2:
+                print(f"[Telegram] 纯文本兜底仍失败: {e2}")
+                all_ok = False
+    return all_ok
 
 
 class TelegramOrbBot:

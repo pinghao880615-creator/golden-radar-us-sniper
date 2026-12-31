@@ -1779,7 +1779,7 @@ def _build_mtf_trade_plan(
 
     if not st.get("big_meat_ok", True) or tp1_pct < 3.5:
         status = "NO_TRADE"
-        status_zh = f"⛔ 空间不足不建议做大肉单：真实结构 TP1 仅 +{tp1_pct:.1f}%（< 3.5% 门槛，如实展示不虚标）。"
+        status_zh = f"⛔ 空间不足不建议做大肉单：真实结构 TP1 仅 +{tp1_pct:.1f}%（低于 3.5% 门槛，如实展示不虚标）。"
         conf_zh = "低（空间不足）"
     elif is_counter_macro and (has_4h_high_rev or low_hist_acc):
         status = "NO_TRADE"
@@ -2240,7 +2240,7 @@ def _build_plain_verdict(sym, price, tfs, stage_info, chip_info, trade_plan, squ
             key_p = f"跌破 ${h1_inv:.2f} 确认转空" if (tp_dir == "LONG" and h1_inv) else "大周期走顺"
             return f"{sym} 处在 {stage_txt}{chip_str}，目前属于高危逆势反抽/低胜率陷阱，现在别乱追，耐心空仓等{key_p}再看。"
         if "空间不足" in (trade_plan or {}).get("status_zh", ""):
-            return f"{sym} 处在 {stage_txt}{chip_str}，但当前真实结构空间不够吃大肉（TP1 < 3.5%），宁缺毋滥先观望。"
+            return f"{sym} 处在 {stage_txt}{chip_str}，但当前真实结构空间不够吃大肉（TP1 低于 3.5%），宁缺毋滥先观望。"
         return f"{sym} 处在 {stage_txt}{chip_str}，眼下大小周期还在打架没走顺，最容易左右挨耳光，先管住手空仓等 1h/15m 同向共振再动。"
 
     if tp_dir == "LONG":
