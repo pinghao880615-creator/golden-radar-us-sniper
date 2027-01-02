@@ -1,6 +1,6 @@
 # 🏆 黄金雷达 × 16-Skill CIO 每日精选研报（2026-12-31 · 零编造全实测版）
 
-- **同步时间**：`2027-01-02 05:46 MYT` (`2027-01-01 21:46 UTC`)
+- **同步时间**：`2027-01-02 09:58 MYT` (`2027-01-02 01:58 UTC`)
 - **全市场扫描池**：11 大核心主题 `289` 只美股（100% 实时 RTH 行情 + 期权链 + SEC EDGAR + 季度财报历史）
 - **数据真实性承诺**：**已废除所有主观公式估算胜率**；下文所有胜率、平均净盈亏、盈亏比(PF)与TP1达成率均源自过去 1 年真实 RTH 历史 K 线严格因果口径 C+ 回测（已扣 0.08% 双边滑点佣金）及实盘历史账本。
 - **Market Risk Gate**：`RED` — 红色空头警戒 (严守防守 / 主攻遇阻反弹做空)
@@ -40,7 +40,7 @@
 - **⑤ 黄金雷达 + 四维技术结构 (`tv-weinstein-box-sniper` + `technical-structure-sniper`)**：Stage 4 主跌 · `反抽机构AVWAP受阻 (LPSY)` · 50MA `$148.45` / 150MA `$188.43` · RSMACD `64.9` · 60D AVWAP `$150.14` (-1.5%) · 20D RS `+0.1%` · OBV偏弱 · 常规波幅
 - **⑥ MACD+KD 抄底/波段取箱 (`macd-kd-rebound-sniper`)**：绿底多头区(MACD≥0) · K=35.3/D=44.0 · 🚨 绿底触发红球(MACD柱破零)并收破箱底，波段清仓警讯 · 1×ATR止损 $136.5 (ATR 6.77%)
 - **⑦ 期权链与做市商筹码 (`options-gamma-flow`)**：负 GEX 放波加速 (NetGEX -0.1M) · Call墙 $163.33 · Put墙 $146.67 · MaxPain $156.67 · P/C OI 0.88
-- **⑧ 实时 SEC 8-K / Form 4 排雷 (`realtime-news-event-radar`)**：🟢 近30日SEC 8-K零暗雷 · Form4申报 12 份 · 非财报窗口
+- **⑧ 实时 SEC 8-K / Form 4 排雷 (`realtime-news-event-radar`)**：🟢 近30日SEC 8-K零暗雷 · Form4申报 11 份 · 非财报窗口
 - **⑨ 做空财务双核查 (`short-and-swing-sniper` · `FUND_WEAK 2/4`)**：净负债压力(NetDebt/EBITDA 6.5x)；自由现金流为负(-0.00B)
 - **🎯 口径 C+ 执行点位**：右侧触发 `$146.23` | SL `$155.46` (-6.31%) | TP1 `$128.07` (+12.42%) | 呼吸SL `$148.54` | 锁盈位 `$143.92` | TP2 `$114.45` (+21.73%)
 - **💡 白话操作与行为纪律 (`shadow-account-auditor`)**：SITM 同时满足「财务排雷（净负债压力(NetDebt/EBITDA 6.5x)、自由现金流为负(-0.00B)）+ 技术面 Stage 4 主跌 受 50MA 压制」双核查，日均波动 ATR=6.77%。不要在暴跌后盲目追空：等价格有效跌破 $146.23（放量或 15m 收盘跌穿）再顺势轻仓做空（建议 0.55x 仓位）；若反抽涨破 $155.46 立刻止损离场。第一目标 TP1 $128.07（+12.42% · 依据：20日波段前低支撑 ($128.07)）先平 40% 落袋，止损下移至 $148.54；跌破 $124.44 后止损推至 $143.92 锁死盈利，TP2 $114.45（+21.73% · 2.55×ATR14 主跌波段延伸）再平 35%，尾仓 25% 追踪 30m 均线吃满主跌浪。（严禁未站稳触发价前 FOMO 抢跑或亏损扛单摊平）
@@ -64,7 +64,7 @@
 - **④ 估值与安全边际 (`valuation-margin-of-safety`)**：`负FCF估值承压` — FwdPE 10.2x · P/S 4.5x · 营收增速 37.6% · FCF -53.86B
 - **⑤ 黄金雷达 + 四维技术结构 (`tv-weinstein-box-sniper` + `technical-structure-sniper`)**：Stage 4 主跌 · `Stage 4弱势反抽50MA遇阻 (LPSY)` · 50MA `$115.53` / 150MA `$139.71` · RSMACD `75.7` · 60D AVWAP `$118.72` (-6.5%) · 20D RS `+5.7%` · OBV突破/强势 · 常规波幅
 - **⑥ MACD+KD 抄底/波段取箱 (`macd-kd-rebound-sniper`)**：绿底多头区(MACD≥0) · K=58.4/D=66.1 · 🟢 绿底波段续抱区（K=58.4 / D=66.1），暂无高档破箱卖讯 · 1×ATR止损 $104.01 (ATR 4.94%)
-- **⑦ 期权链与做市商筹码 (`options-gamma-flow`)**：正 GEX 压波震荡 (NetGEX +0.5M) · Call墙 $140.0 · Put墙 $100.0 · MaxPain $109.0 · P/C OI 1.09
+- **⑦ 期权链与做市商筹码 (`options-gamma-flow`)**：正 GEX 压波震荡 (NetGEX +0.7M) · Call墙 $140.0 · Put墙 $100.0 · MaxPain $109.0 · P/C OI 1.09
 - **⑧ 实时 SEC 8-K / Form 4 排雷 (`realtime-news-event-radar`)**：🟢 无8-K黑天鹅 (近30日常规公告: 2026-12-14 Item 2.02 业绩公布/预告 · Form4 1份)
 - **⑨ 做空财务双核查 (`short-and-swing-sniper` · `FUND_WEAK 2/4`)**：净负债压力(NetDebt/EBITDA 3.9x)；自由现金流为负(-53.86B)
 - **🎯 口径 C+ 执行点位**：右侧触发 `$109.28` | SL `$116.38` (-6.5%) | TP1 `$100.50` (+8.03%) | 呼吸SL `$111.06` | 锁盈位 `$107.50` | TP2 `$92.27` (+15.57%)
@@ -89,7 +89,7 @@
 - **④ 估值与安全边际 (`valuation-margin-of-safety`)**：`高预期/估值透支` — 反向DCF隐含5年FCF增速 +80.0% · FCF收益率 0.3% · 安全边际 -93.8% · FwdPE 181.0x
 - **⑤ 黄金雷达 + 四维技术结构 (`tv-weinstein-box-sniper` + `technical-structure-sniper`)**：Stage 2 主升 · `VCP/BB蓄势突破前夜 (SOS)` · 50MA `$384.74` / 150MA `$374.69` · RSMACD `54.8` · 60D AVWAP `$380.55` (+2.5%) · 20D RS `-6.1%` · OBV突破/强势 · 常规波幅
 - **⑥ MACD+KD 抄底/波段取箱 (`macd-kd-rebound-sniper`)**：绿底多头区(MACD≥0) · K=69.7/D=69.3 · 🟢 绿底波段续抱区（K=69.7 / D=69.3），暂无高档破箱卖讯 · 1×ATR止损 $370.98 (ATR 3.24%)
-- **⑦ 期权链与做市商筹码 (`options-gamma-flow`)**：正 GEX 压波震荡 (NetGEX +62.8M) · Call墙 $395.0 · Put墙 $300.0 · MaxPain $385.0 · P/C OI 0.96
+- **⑦ 期权链与做市商筹码 (`options-gamma-flow`)**：正 GEX 压波震荡 (NetGEX +58.6M) · Call墙 $395.0 · Put墙 $300.0 · MaxPain $385.0 · P/C OI 0.96
 - **⑧ 实时 SEC 8-K / Form 4 排雷 (`realtime-news-event-radar`)**：🟢 无8-K黑天鹅 (近30日常规公告: 2026-12-07 Item 8.01 其他重大事项 · Form4 4份)
 - **⚠️ CIO 风控预警 (`chief-investment-orchestrator`)**：P4 期权摩擦: 上方 Call Wall ($395.0) 距触发位不足 2.5% 且正 GEX 压波，建议 TP1 前注意阻力；估值提示: 高预期/估值透支（仅做右侧波段，严守SL）
 - **🎯 口径 C+ 执行点位**：右侧触发 `$393.98` | SL `$382.33` (-2.96%) | TP1 `$411.01` (+4.32%) | 呼吸SL `$391.07` | 锁盈位 `$396.89` | TP2 `$430.50` (+9.27%)
